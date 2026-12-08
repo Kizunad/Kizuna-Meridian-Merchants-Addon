@@ -1,0 +1,82 @@
+# 城镇商人
+
+## 玩家看到的
+
+- 走进饮马驿站，杂货铺里坐着**药铺掌柜**，铁匠棚里是**铁匠掌柜**，驿舍簿册架旁是**书铺先生**。坐店的一直在店里，不用走来。
+- 走到柜台前（3 格内），掌柜按你的声望招呼一句；潜行右键也能开口。之后买卖全在聊天对话框里：
+  - 「看货」：今天摆的货一件件拿给你看；「问价」报价；「买下」照价付钱拿一件。
+  - 「卖东西」：掌柜看你包里有什么他收的，挑一件开价；「卖给他」成交。
+- 钱走铜钱银两的真实账：钱不够掌柜会说一句，包里放不下也不成交。
+- 掌柜打不得也伤不着（动手的后果第二刀和黑店一起定）。
+
+## 声望怎么算价
+
+照剧情的声望价码规则（`dev.kizuna.meridian.story.server.MerchantStanding`），所有卖东西的人共用：
+
+| 掌柜品性 | 侠义 | 偏正 | 中立 | 偏邪 | 邪极 |
+|---|---|---|---|---|---|
+| 正派（药铺、书肆） | ×0.8 | ×0.9 | ×1.0 | ×1.3 | 不做 |
+| 中立（兵器铺） | ×1.1 | ×1.0 | ×1.0 | ×1.0 | ×1.1 |
+| 邪派（黑店，第二刀） | 不做 | ×1.3 | ×1.0 | ×0.9 | ×0.8 |
+
+- 再乘村子口碑（掌柜 48 格内有原版村民时，取他们对你口碑的平均）和人物好感（重要人物，以后接江湖人物附属），总倍数夹在 0.6 到 1.6。
+- 掌柜收你的东西时倍数反过来用：越受待见，收价越高。
+- 玩家看不到数字，只看到掌柜的态度：五档话（引为同道、客气、照常、提防、不做），每位掌柜各有一套。
+
+## 补货
+
+- 每个游戏日开张一次：玩家头一回搭话或掌柜入座时，清空背囊，从货单里抽「每日样数」样摆上（每样件数照登记），钱匣补到登记的文数。前一天收进来的货一并收走。
+- 今天摆哪几样只由掌柜和日子定，不另存：重进世界同一天看到的还是这几样、这个价。存档（`meridian_merchants:town_shops_v1`）只记谁坐在哪、哪天开过张。
+
+## 登记一类商人
+
+`data/<命名空间>/merchant/<名>.json`：
+
+```json
+{
+  "leaning": "upright",
+  "post": {"settlement": "meridian_wild_houses:yinma_post", "house": "general_store"},
+  "daily": 7,
+  "till": 192,
+  "skin": "apothecary_keeper",
+  "calm": "hands_behind",
+  "wares": [
+    {"brew": "bitter_yellow", "quality": "common", "use": "drink", "price": 60, "count": 3},
+    {"tag": "meridian_merchants:wares/apothecary/dressings", "price": 25, "count": 4},
+    {"stack": {"id": "meridian_brewing:brew_recipe", "components": {"meridian_brewing:recipe_kind": "qi_gather"}}, "price": 200}
+  ],
+  "buys": [
+    {"tag": "meridian_merchants:buys/herbs", "price": 3}
+  ]
+}
+```
+
+| 字段 | 意思 |
+|---|---|
+| `leaning` | 品性：`upright` 正派、`neutral` 中立、`crooked` 邪派 |
+| `post` | 坐哪类聚落的哪间屋（野外房屋登记的屋名）。站位是入口往屋里两格，站不住就在屋里找最近一格 |
+| `daily` | 每天摆几样。背囊 18 格，摆的样数加钱匣占的格（每 64 文一格）不要超过 18 |
+| `till` | 每天钱匣补到多少文（收货从这里付） |
+| `skin` | 掌柜穿哪张人物皮肤（剧情 `StorySkins` 的人物 ID），每位掌柜各一张 |
+| `calm` | 掌柜不打架时摆哪种平和站姿（PA-Mobs 平和待机池的姿态名：`hands_behind`、`akimbo`、`arms_folded`、`belt`、`sleeves`），每位掌柜各一种 |
+| `wares` | 货单。三种写法：`tag` 一个物品标签下每种货一样；`brew` 炼药成品（和自己熬的同一份物品数据）；`stack` 写全组件的原版物品。`price` 底价（文），`count` 每天摆几件（默认 1） |
+| `buys` | 收什么：物品标签和每件底价 |
+
+台词键在 `merchant.<命名空间>.<名>.` 下：`name`、`greet.<话档>`、`show`、`quote.<话档>`、`sold`、`broke`、`gone`、`cannot`、`empty`、`leave`、`want.<话档>`、`nothing`、`poor`、`bought`。话档只要写这类品性碰得到的那几档（GameTest 会核）。
+
+## 加货
+
+做物品的窗口把物品 ID 写进对应的标签，第二天就上架：
+
+| 标签 | 掌柜 | 底价 |
+|---|---|---|
+| `meridian_merchants:wares/apothecary/dressings` | 药铺 | 25 文 |
+| `meridian_merchants:wares/weapons/plain` / `common` / `fine` / `superior` | 兵器铺 | 40 / 160 / 600 / 1800 文 |
+| `meridian_merchants:wares/books/manuals` / `readable` / `medical` | 书肆 | 800 / 120 / 300 文 |
+| `meridian_merchants:buys/herbs` / `scrap_iron` / `old_weapons` / `old_books` | 收货 | 3 / 2 / 12 / 5 文 |
+
+交易池的完整货单见 `handoff/i5-c4-c8-work/town-merchants/TRADE-POOL.md`。
+
+## 验收
+
+GameTest（`src/gametest`）：五段品德在正、中、邪三类掌柜那里的报价和拒绝；买卖真扣钱、真给货；钱不够、没东西可卖；按游戏日补货、限量；同一天货价不变、存档编解码；旧按钮作废、点击包经 mixin 进来；掌柜入座站位和朝向；三类正式掌柜都坐饮马驿站、每档台词中英都有。

@@ -1,0 +1,19 @@
+{
+  "leaning": "upright",
+  "post": {"settlement": "meridian_wild_houses:yinma_post", "house": "general_store"},
+  "daily": 7,
+  "till": 192,
+  "skin": "apothecary_keeper",
+  "calm": "hands_behind",
+  "wares": [
+    {"brew": "bitter_yellow", "quality": "common", "use": "drink", "price": 60, "count": 3},
+    {"brew": "bitter_yellow", "quality": "common", "use": "anoint", "price": 60, "count": 2},
+    {"brew": "qi_gather", "quality": "common", "use": "drink", "price": 90, "count": 2},
+    {"tag": "meridian_merchants:wares/apothecary/dressings", "price": 25, "count": 4},
+    {"stack": {"id": "meridian_brewing:brew_recipe", "components": {"meridian_brewing:recipe_kind": "bitter_yellow"}}, "price": 150},
+    {"stack": {"id": "meridian_brewing:brew_recipe", "components": {"meridian_brewing:recipe_kind": "qi_gather"}}, "price": 200}
+  ],
+  "buys": [
+    {"tag": "meridian_merchants:buys/herbs", "price": 3}
+  ]
+}

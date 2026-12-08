@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "meridian_merchants_gametest",
+  "version": "1.0.0",
+  "environment": "*",
+  "entrypoints": {
+    "fabric-gametest": [
+      "dev.kizuna.meridian.merchants.MerchantStandingShopGameTest",
+      "dev.kizuna.meridian.merchants.ShopTradeGameTest",
+      "dev.kizuna.meridian.merchants.ShopSeatGameTest"
+    ]
+  },
+  "depends": {
+    "meridian_merchants": "*"
+  }
+}

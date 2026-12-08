@@ -1,0 +1,15 @@
+{
+  "leaning": "crooked",
+  "post": {"settlement": "meridian_merchants_gametest:nowhere", "house": "counter"},
+  "daily": 2,
+  "till": 64,
+  "skin": "bookshop_master",
+  "calm": "sleeves",
+  "wares": [
+    {"stack": {"id": "minecraft:bread"}, "price": 100, "count": 3},
+    {"stack": {"id": "minecraft:apple"}, "price": 50, "count": 1}
+  ],
+  "buys": [
+    {"tag": "minecraft:wool", "price": 10}
+  ]
+}

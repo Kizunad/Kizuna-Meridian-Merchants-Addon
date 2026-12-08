@@ -1,0 +1,199 @@
+package dev.kizuna.meridian.merchants;
+
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+import dev.kizuna.meridian.humanoid.fabric.HumanoidVisitors;
+import dev.kizuna.meridian.humanoid.server.HumanoidTier;
+import dev.kizuna.meridian.story.fabric.StorySkins;
+import dev.kizuna.meridian.wildhouses.api.WildHouse;
+import dev.kizuna.meridian.wildhouses.api.WildSettlements;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.UUIDUtil;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.saveddata.SavedDataType;
+
+/**
+ * 坐店的商人：每座聚落里每类商人一位，身份由「聚落编号 + 商人类」算出，重进世界、区块重载都认同一个人。
+ * 存档只记谁坐在哪、今天开过张没有；货在商人背囊里，今天摆哪几样由日子算（{@link ShopGoods}）。
+ *
+ * <p>玩家走进有商人登记的聚落时，商人站位所在的区块已在跑实体，人又不在，就请他入座（坐店的一直在店里，不用走来）。
+ * 不每 tick 扫：每秒看一眼在线玩家脚下是哪座聚落。
+ */
+final class TownShops extends SavedData {
+    static final String KEEPER = "meridian_merchants.keeper";
+    static final String KIND_TAG = "meridian_merchants.kind=";
+    static final long DAY = 24_000L;
+    /** PA-Mobs 平和待机标签前缀（{@code MobIdlePoses.CALM_PREFIX}），后接姿态名：不打架时摆这一种，不摆拳架。 */
+    static final String CALM_PREFIX = "kizuna_players_animation_mobs.calm.";
+    /** PA-Mobs 玩家骨架标签（{@code MobIdlePoses.PLAYER_SKELETON_TAG}）：穿了剧情皮肤的流浪商人播玩家版剪辑，不播袍服版。 */
+    static final String PLAYER_SKELETON = "kizuna_players_animation_mobs.skeleton.player";
+    /** 入口往屋里走几格算柜台后头；站不住就在屋里找最近一格能站的。 */
+    private static final int INSIDE = 2;
+    private static final int SEARCH = 4;
+
+    /** 一位坐店商人：身份、哪类、哪座聚落、站哪、朝哪、哪天开过张（还没开过是最小值）。 */
+    record Shop(UUID merchant, Identifier kind, String settlement, BlockPos post, float facing, long stocked) {
+        static final Codec<Shop> CODEC = RecordCodecBuilder.create(b -> b.group(
+                UUIDUtil.STRING_CODEC.fieldOf("merchant").forGetter(Shop::merchant),
+                Identifier.CODEC.fieldOf("kind").forGetter(Shop::kind),
+                Codec.STRING.fieldOf("settlement").forGetter(Shop::settlement),
+                BlockPos.CODEC.fieldOf("post").forGetter(Shop::post),
+                Codec.FLOAT.fieldOf("facing").forGetter(Shop::facing),
+                Codec.LONG.fieldOf("stocked").forGetter(Shop::stocked)
+        ).apply(b, Shop::new));
+
+        Shop stocked(long day) {
+            return new Shop(merchant, kind, settlement, post, facing, day);
+        }
+    }
+
+    static final SavedDataType<TownShops> TYPE = new SavedDataType<>(
+            Identifier.parse("meridian_merchants:town_shops_v1"), () -> new TownShops(List.of()),
+            Shop.CODEC.listOf().xmap(TownShops::new, data -> List.copyOf(data.shops.values())), null);
+    private final Map<UUID, Shop> shops = new HashMap<>();
+
+    private TownShops(List<Shop> saved) {
+        saved.forEach(shop -> shops.put(shop.merchant(), shop));
+    }
+
+    static TownShops get(ServerLevel level) {
+        return level.getServer().overworld().getDataStorage().computeIfAbsent(TYPE);
+    }
+
+    static long day(ServerLevel level) {
+        return Math.floorDiv(level.getOverworldClockTime(), DAY);
+    }
+
+    static UUID merchantId(String settlement, Identifier kind) {
+        String name = "meridian_merchants:keeper/" + settlement + "/" + kind;
+        return UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8));
+    }
+
+    Optional<Shop> shop(UUID merchant) {
+        return Optional.ofNullable(shops.get(merchant));
+    }
+
+    /** 这个人是不是坐店商人，是哪一类。认实体标签，重载以后也认得。 */
+    static Optional<MerchantKind> kind(Mob mob) {
+        if (!mob.entityTags().contains(KEEPER)) {
+            return Optional.empty();
+        }
+        return mob.entityTags().stream().filter(tag -> tag.startsWith(KIND_TAG)).findFirst()
+                .flatMap(tag -> MerchantKinds.get(Identifier.parse(tag.substring(KIND_TAG.length()))));
+    }
+
+    // ---------- 入座 ----------
+
+    /** 每秒一次：这位玩家站在哪座聚落里，就把那里登记的商人请到位。 */
+    void patrol(ServerLevel level, ServerPlayer player) {
+        var settlement = WildSettlements.containing(level, player.blockPosition());
+        if (settlement.isEmpty()) {
+            return;
+        }
+        for (var kind : MerchantKinds.at(settlement.get().kind())) {
+            settlement.get().house(kind.house()).ifPresent(house -> seat(level, settlement.get().id(), house, kind));
+        }
+    }
+
+    /** 请这类商人坐进这间屋；已经在了就是他。站位所在区块还没跑实体时不动，等下一次。 */
+    Optional<Mob> seat(ServerLevel level, String settlement, WildHouse house, MerchantKind kind) {
+        var id = merchantId(settlement, kind.id());
+        var known = shops.get(id);
+        var post = known != null ? Optional.of(known.post()) : post(level, house);
+        if (post.isEmpty()) {
+            return Optional.empty();
+        }
+        return seat(level, settlement, post.get(), house.facing().toYRot(), kind);
+    }
+
+    /**
+     * 每位掌柜一身自己的皮肤（客户端换剧情的人形渲染，不用原版流浪商人那副身子），不打架时摆自己那种平和站姿，
+     * 不摆拳架。站姿走 PA-Mobs 的公共平和待机池，闲时专属剪辑到了再另接。
+     */
+    static void dress(Mob keeper, MerchantKind kind) {
+        StorySkins.dress(keeper, kind.skin());
+        keeper.addTag(PLAYER_SKELETON);
+        keeper.entityTags().stream().filter(tag -> tag.startsWith(CALM_PREFIX) && !tag.equals(CALM_PREFIX + kind.calm()))
+                .toList().forEach(keeper::removeTag);
+        keeper.addTag(CALM_PREFIX + kind.calm());
+    }
+
+    /** 请一位商人坐到指定站位上（测试也走这里）。人已在场就直接认他。 */
+    Optional<Mob> seat(ServerLevel level, String settlement, BlockPos post, float facing, MerchantKind kind) {
+        var id = merchantId(settlement, kind.id());
+        if (level.getEntity(id) instanceof Mob present && present.entityTags().contains(KEEPER)) {
+            // 旧存档里先坐下的掌柜也穿上、也换站姿；已穿着同一张、已有同一种就不动。
+            dress(present, kind);
+            return Optional.of(present);
+        }
+        if (!level.isPositionEntityTicking(post)) {
+            return Optional.empty();
+        }
+        var form = new HumanoidVisitors.Guest<>(EntityTypes.WANDERING_TRADER, HumanoidTier.MORTAL);
+        var guest = HumanoidVisitors.arrive(level, post, id, Component.translatable(kind.key() + "name"), form);
+        if (guest.isEmpty()) {
+            return Optional.empty();
+        }
+        var keeper = guest.get();
+        keeper.addTag(KEEPER);
+        keeper.addTag(KIND_TAG + kind.id());
+        keeper.addTag("meridian.no_taunt");
+        dress(keeper, kind);
+        keeper.setYRot(facing);
+        keeper.setYHeadRot(facing);
+        keeper.setYBodyRot(facing);
+        // 头一回入座，或者原来那位没了、换新人坐店：背囊是空的，当天重新开张。
+        shops.put(id, new Shop(id, kind.id(), settlement, post, facing, Long.MIN_VALUE));
+        setDirty();
+        open(level, keeper, kind);
+        return Optional.of(keeper);
+    }
+
+    /** 今天还没开张就开张：摆货、补钱匣。玩家搭话、商人入座时都会问一次。 */
+    void open(ServerLevel level, Mob keeper, MerchantKind kind) {
+        var shop = shops.get(keeper.getUUID());
+        long today = day(level);
+        if (shop == null || shop.stocked() >= today) {
+            return;
+        }
+        ShopGoods.restock(keeper, kind, today);
+        shops.put(shop.merchant(), shop.stocked(today));
+        setDirty();
+    }
+
+    /** 柜台后头那一格：入口往屋里走两格；站不住就在屋里按远近找一格脚下实、身上空的。 */
+    static Optional<BlockPos> post(ServerLevel level, WildHouse house) {
+        var inward = house.facing().getOpposite();
+        var start = house.entrance().relative(inward, INSIDE);
+        if (!level.isLoaded(start)) {
+            return Optional.empty();
+        }
+        BlockPos best = null;
+        for (var pos : BlockPos.withinManhattan(start, SEARCH, 1, SEARCH)) {
+            if (house.contains(pos) && standable(level, pos)) {
+                best = pos.immutable();
+                break;
+            }
+        }
+        return Optional.ofNullable(best);
+    }
+
+    private static boolean standable(ServerLevel level, BlockPos pos) {
+        return level.getBlockState(pos.below()).isSolid()
+                && level.getBlockState(pos).getCollisionShape(level, pos).isEmpty()
+                && level.getBlockState(pos.above()).getCollisionShape(level, pos.above()).isEmpty()
+                && level.getFluidState(pos).isEmpty();
+    }
+}

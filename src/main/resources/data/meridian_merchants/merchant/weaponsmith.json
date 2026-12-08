@@ -1,0 +1,18 @@
+{
+  "leaning": "neutral",
+  "post": {"settlement": "meridian_wild_houses:yinma_post", "house": "smithy"},
+  "daily": 6,
+  "till": 192,
+  "skin": "smith_keeper",
+  "calm": "arms_folded",
+  "wares": [
+    {"tag": "meridian_merchants:wares/weapons/plain", "price": 40},
+    {"tag": "meridian_merchants:wares/weapons/common", "price": 160},
+    {"tag": "meridian_merchants:wares/weapons/fine", "price": 600},
+    {"tag": "meridian_merchants:wares/weapons/superior", "price": 1800}
+  ],
+  "buys": [
+    {"tag": "meridian_merchants:buys/scrap_iron", "price": 2},
+    {"tag": "meridian_merchants:buys/old_weapons", "price": 12}
+  ]
+}

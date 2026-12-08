@@ -1,0 +1,16 @@
+{
+  "leaning": "upright",
+  "post": {"settlement": "meridian_wild_houses:yinma_post", "house": "post_house"},
+  "daily": 5,
+  "till": 128,
+  "skin": "bookshop_master",
+  "calm": "sleeves",
+  "wares": [
+    {"tag": "meridian_merchants:wares/books/manuals", "price": 800},
+    {"tag": "meridian_merchants:wares/books/readable", "price": 120},
+    {"tag": "meridian_merchants:wares/books/medical", "price": 300}
+  ],
+  "buys": [
+    {"tag": "meridian_merchants:buys/old_books", "price": 5}
+  ]
+}

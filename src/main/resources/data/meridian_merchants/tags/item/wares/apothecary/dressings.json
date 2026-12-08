@@ -1,0 +1,20 @@
+{
+  "values": [
+    {
+      "id": "meridian_medical:cloth_strip",
+      "required": false
+    },
+    {
+      "id": "meridian_medical:bandage",
+      "required": false
+    },
+    {
+      "id": "meridian_medical:wound_salve",
+      "required": false
+    },
+    {
+      "id": "meridian_medical:splint",
+      "required": false
+    }
+  ]
+}

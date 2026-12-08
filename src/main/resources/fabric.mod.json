@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "id": "meridian_merchants",
+  "version": "${version}",
+  "name": "城镇商人",
+  "contact": {
+    "homepage": "https://github.com/Kizunad/Kizuna-Meridian-Merchants-Addon",
+    "sources": "https://github.com/Kizunad/Kizuna-Meridian-Merchants-Addon",
+    "issues": "https://github.com/Kizunad/Kizuna-Meridian-Merchants-Addon/issues"
+  },
+  "description": "Shopkeepers in post towns sell ready-made remedies, weapons and books, priced by your standing.\n驿站城镇里坐店的掌柜：卖成药、兵器和书，也收东西；给不给做、几成价看你的声望。",
+  "authors": [
+    "Kizunad"
+  ],
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "environment": "*",
+  "depends": {
+    "java": ">=25",
+    "minecraft": "26.2",
+    "fabricloader": ">=0.20.1",
+    "fabric-api": "*",
+    "meridian_story": "*",
+    "meridian_currency": "*",
+    "meridian_mob_inventory": "*",
+    "meridian_wild_houses": "*",
+    "meridian_brewing": "*",
+    "meridian_humanoid_host": "*"
+  },
+  "mixins": ["meridian_merchants.mixins.json"],
+  "entrypoints": {
+    "main": [
+      "dev.kizuna.meridian.merchants.MerchantsMod"
+    ]
+  }
+}
