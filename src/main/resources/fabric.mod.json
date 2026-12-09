@@ -13,6 +13,7 @@
     "Kizunad"
   ],
   "license": "PolyForm-Noncommercial-1.0.0",
+  "icon": "assets/meridian_merchants/icon.png",
   "environment": "*",
   "depends": {
     "java": ">=25",
