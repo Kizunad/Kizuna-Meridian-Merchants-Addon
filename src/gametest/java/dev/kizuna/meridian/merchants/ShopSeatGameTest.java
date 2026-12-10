@@ -6,6 +6,7 @@ import dev.kizuna.meridian.story.fabric.StorySkins;
 import dev.kizuna.meridian.story.server.MerchantStanding;
 import dev.kizuna.meridian.story.server.MerchantStanding.Reputation;
 import dev.kizuna.meridian.story.server.MerchantStanding.Tone;
+import dev.kizuna.meridian.story.server.WuxiaRules.Band;
 import dev.kizuna.meridian.wildhouses.api.WildHouse;
 import dev.kizuna.meridian.wildhouses.api.WildSettlements;
 import java.io.InputStreamReader;
@@ -75,8 +76,13 @@ public final class ShopSeatGameTest {
             for (int morality : BANDS) {
                 tones.add(MerchantStanding.judge(kind.leaning(), Reputation.of(morality)).tone());
             }
+            var greetings = new java.util.HashSet<String>();
+            for (var band : Band.values()) {
+                String key = kind.key() + "greet." + band.key;
+                need(test, zh, en, key);
+                test.assertTrue(greetings.add(zh.get(key).getAsString()), name + " 两个品德段说同一句招呼：" + key);
+            }
             for (var tone : tones) {
-                need(test, zh, en, kind.key() + "greet." + tone.key);
                 if (tone != Tone.REFUSE) {
                     need(test, zh, en, kind.key() + "quote." + tone.key);
                     need(test, zh, en, kind.key() + "want." + tone.key);

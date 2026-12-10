@@ -4,6 +4,7 @@ import static dev.kizuna.meridian.merchants.ShopFixture.BREAD;
 
 import java.util.List;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import dev.kizuna.meridian.story.server.WuxiaRules.Band;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.Identifier;
 
@@ -27,7 +28,8 @@ public final class MerchantStandingShopGameTest {
                 String where = kind.getPath() + " 品德 " + BANDS.get(band);
                 if (expected.get(band) == REFUSED) {
                     test.assertTrue(f.step() == -1, where + " 该被拒却给了按钮");
-                    test.assertTrue(f.keys().contains(f.kind.key() + "greet.refuse"), where + " 没说拒绝的话 " + f.keys());
+                    test.assertTrue(f.keys().contains(f.kind.key() + "greet."
+                            + Band.of(BANDS.get(band)).key), where + " 没说拒绝的话 " + f.keys());
                     continue;
                 }
                 test.assertTrue(f.step() > 0, where + " 不该被拒");

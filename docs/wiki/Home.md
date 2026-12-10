@@ -62,7 +62,7 @@
 | `wares` | 货单。三种写法：`tag` 一个物品标签下每种货一样；`brew` 炼药成品（和自己熬的同一份物品数据）；`stack` 写全组件的原版物品。`price` 底价（文），`count` 每天摆几件（默认 1） |
 | `buys` | 收什么：物品标签和每件底价 |
 
-台词键在 `merchant.<命名空间>.<名>.` 下：`name`、`greet.<话档>`、`show`、`quote.<话档>`、`sold`、`broke`、`gone`、`cannot`、`empty`、`leave`、`want.<话档>`、`nothing`、`poor`、`bought`。话档只要写这类品性碰得到的那几档（GameTest 会核）。
+台词键在 `merchant.<命名空间>.<名>.` 下：`name`、`greet.<品德段>`（`chivalrous`、`upright`、`neutral`、`crooked`、`ruthless`，五段都要写）、`show`、`quote.<话档>`、`sold`、`broke`、`gone`、`cannot`、`empty`、`leave`、`want.<话档>`、`nothing`、`poor`、`bought`。其余的话档只要写这类品性碰得到的那几档（GameTest 会核）。
 
 ## 加货
 

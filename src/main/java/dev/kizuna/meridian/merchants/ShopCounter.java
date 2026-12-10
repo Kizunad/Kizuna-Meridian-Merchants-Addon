@@ -148,7 +148,7 @@ final class ShopCounter {
         greeted.remove(player);
     }
 
-    /** 搭话：掌柜按声望招呼一句。不做生意的说完就不再给按钮。 */
+    /** 搭话：掌柜按玩家的品德段招呼一句，称呼和语气都在这一句里。不做生意的说完就不再给按钮。 */
     void greet(ServerPlayer player, Mob keeper) {
         var kind = TownShops.kind(keeper);
         if (kind.isEmpty()) {
@@ -159,7 +159,7 @@ final class ShopCounter {
                 .add(keeper.getUUID() + "/" + TownShops.day(level));
         TownShops.get(level).open(level, keeper, kind.get());
         var verdict = judge(player, kind.get(), keeper);
-        say(player, kind.get(), "greet." + verdict.tone().key);
+        say(player, kind.get(), "greet." + verdict.band().key);
         talks.remove(player.getUUID());
         if (!verdict.serves()) {
             return;
@@ -202,7 +202,7 @@ final class ShopCounter {
         var verdict = judge(player, talk.kind, keeper);
         if (!verdict.serves()) {
             talks.remove(player.getUUID());
-            say(player, talk.kind, "greet." + verdict.tone().key);
+            say(player, talk.kind, "greet." + verdict.band().key);
             return Optional.empty();
         }
         player.sendSystemMessage(Component.translatable(ECHO, label(choice.option())).withStyle(ChatFormatting.GOLD));
