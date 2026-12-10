@@ -2,6 +2,7 @@
   "values": [
     "minecraft:wooden_sword",
     "minecraft:stone_sword",
-    "minecraft:stone_axe"
+    "minecraft:stone_axe",
+    "meridian_story:wooden_training_saber"
   ]
 }
