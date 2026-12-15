@@ -173,10 +173,16 @@ final class TownShops extends SavedData {
         setDirty();
     }
 
-    /** 柜台后头那一格：入口往屋里走两格；站不住就在屋里按远近找一格脚下实、身上空的。 */
+    /** 模板里标掌柜站位的锚点名（数据结构方块写 counter，放在柜台后头掌柜站的那一格）。 */
+    static final String COUNTER = "counter";
+
+    /**
+     * 柜台后头那一格：模板标了 {@link #COUNTER} 锚点的（镇里的铺子）就从锚点找起，没标的（饮马驿站）从入口往屋里走两格找起；
+     * 站不住就在屋里按远近找一格脚下实、身上空的。
+     */
     static Optional<BlockPos> post(ServerLevel level, WildHouse house) {
         var inward = house.facing().getOpposite();
-        var start = house.entrance().relative(inward, INSIDE);
+        var start = house.anchor(COUNTER).orElse(house.entrance().relative(inward, INSIDE));
         if (!level.isLoaded(start)) {
             return Optional.empty();
         }

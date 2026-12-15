@@ -60,6 +60,28 @@ public final class ShopSeatGameTest {
     }
 
     @GameTest(maxTicks = 100)
+    public void keeperStandsOnTheCounterAnchorWhenTheTemplateMarksOne(GameTestHelper test) {
+        var level = test.getLevel();
+        var door = test.absolutePos(new BlockPos(2, 1, 0));
+        var floor = BoundingBox.fromCorners(test.absolutePos(new BlockPos(0, 0, 0)), test.absolutePos(new BlockPos(4, 3, 4)));
+        for (var pos : BlockPos.betweenClosed(floor.minX(), floor.minY(), floor.minZ(), floor.maxX(), floor.minY(), floor.maxZ())) {
+            level.setBlockAndUpdate(pos, Blocks.OAK_PLANKS.defaultBlockState());
+        }
+        // 镇里的铺子：柜台在屋子最里头，模板用数据结构方块标了掌柜站的那一格。
+        var counter = test.absolutePos(new BlockPos(1, 1, 4));
+        var house = new WildHouse("shop", floor, door, Direction.NORTH, true /* door */,
+                List.of(new WildHouse.Anchor(TownShops.COUNTER, counter)));
+        var post = TownShops.post(level, house).orElseThrow();
+        test.assertTrue(post.equals(counter), "掌柜没站到模板标的柜台锚点：" + post + "，锚点在 " + counter);
+        // 锚点那格被堵上了就在屋里就近找一格，不站进墙里。
+        level.setBlockAndUpdate(counter, Blocks.OAK_PLANKS.defaultBlockState());
+        var moved = TownShops.post(level, house).orElseThrow();
+        test.assertTrue(!moved.equals(counter) && house.contains(moved) && moved.distManhattan(counter) <= 2,
+                "锚点被堵时应当就近换一格：" + moved);
+        test.succeed();
+    }
+
+    @GameTest(maxTicks = 100)
     public void shippedKeepersSitInTheYinmaPostWithLinesForEveryTone(GameTestHelper test) {
         var zh = lang("zh_cn");
         var en = lang("en_us");
