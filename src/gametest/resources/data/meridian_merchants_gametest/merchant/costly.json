@@ -1,0 +1,18 @@
+{
+  "leaning": "neutral",
+  "post": {"settlement": "meridian_merchants_gametest:nowhere", "house": "counter"},
+  "daily": 5,
+  "till": 128,
+  "skin": "bookshop_master",
+  "calm": "sleeves",
+  "wares": [
+    {"stack": {"id": "minecraft:book"}, "price": 800, "count": 2},
+    {"stack": {"id": "minecraft:bread"}, "price": 1800, "count": 2},
+    {"stack": {"id": "minecraft:apple"}, "price": 50, "count": 2},
+    {"stack": {"id": "minecraft:stick"}, "price": 50, "count": 2},
+    {"stack": {"id": "minecraft:paper"}, "price": 50, "count": 2}
+  ],
+  "buys": [
+    {"tag": "minecraft:wool", "price": 10}
+  ]
+}

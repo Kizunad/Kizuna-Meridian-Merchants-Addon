@@ -7,6 +7,7 @@
     "fabric-gametest": [
       "dev.kizuna.meridian.merchants.MerchantStandingShopGameTest",
       "dev.kizuna.meridian.merchants.ShopTradeGameTest",
+      "dev.kizuna.meridian.merchants.ShopCopperGameTest",
       "dev.kizuna.meridian.merchants.StationKeepersGameTest",
       "dev.kizuna.meridian.merchants.ShopSeatGameTest"
     ]
