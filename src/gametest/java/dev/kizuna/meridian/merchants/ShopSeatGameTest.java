@@ -110,8 +110,8 @@ public final class ShopSeatGameTest {
                     need(test, zh, en, kind.key() + "want." + tone.key);
                 }
             }
-            for (var suffix : List.of("name", "show", "sold", "broke", "gone", "cannot", "empty", "leave", "nothing",
-                    "poor", "bought")) {
+            for (var suffix : List.of("name", "show", "sold", "broke", "gone", "cannot", "full", "empty", "leave",
+                    "nothing", "poor", "bought")) {
                 need(test, zh, en, kind.key() + suffix);
             }
             test.assertTrue(!ShopGoods.today(kind, java.util.UUID.randomUUID(), 0).isEmpty(), name + " 今天一样货也摆不出");

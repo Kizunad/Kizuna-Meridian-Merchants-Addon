@@ -54,7 +54,8 @@ public final class ShopCopperGameTest {
             f.press(ShopCounter.LOOK);
             f.press(ShopCounter.ASK);
             f.press(ShopCounter.PAY);
-            test.assertTrue(f.keys().contains(f.kind.key() + "cannot"), "背囊真满时没说回绝话 " + f.keys());
+            test.assertTrue(f.keys().contains(f.kind.key() + "full") && !f.keys().contains(f.kind.key() + "cannot"),
+                    "掌柜背囊真满时没说自己放不下 " + f.keys());
             test.assertTrue(!f.keys().contains(f.kind.key() + "sold") && money(f.player.getInventory()
                             .getNonEquipmentItems()) == BOOK && f.stocked(Items.BOOK) == 2 && f.carried(Items.BOOK) == 0,
                     "回绝以后钱货动了");

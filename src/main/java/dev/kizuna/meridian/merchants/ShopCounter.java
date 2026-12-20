@@ -277,7 +277,7 @@ final class ShopCounter {
             var quote = money.quote(money.player(player), money.merchant(keeper), copper(talk.price), goods);
             money.settle(operation, quote);
         } catch (TradeRejected rejected) {
-            say(player, talk.kind, rejected.reason() == TradeRejected.Reason.FUNDS ? "broke" : "cannot");
+            say(player, talk.kind, refusal(rejected, "broke", TradeRejected.Full.PAYEE));
             offer(player, talk, NEXT, LEAVE);
             return;
         }
@@ -286,6 +286,14 @@ final class ShopCounter {
         talk.lot = -1;
         say(player, talk.kind, "sold", goods.getHoverName());
         offer(player, talk, NEXT, LEAVE);
+    }
+
+    /** 钱不够说 {@code funds}；收不下时，满的是掌柜（这笔里的 {@code keeper} 一方）说 full，是客人说 cannot。 */
+    private static String refusal(TradeRejected rejected, String funds, TradeRejected.Full keeper) {
+        if (rejected.reason() == TradeRejected.Reason.FUNDS) {
+            return funds;
+        }
+        return rejected.full() == keeper ? "full" : "cannot";
     }
 
     // ---------- 卖 ----------
@@ -326,7 +334,7 @@ final class ShopCounter {
             var quote = money.quote(money.merchant(keeper), money.player(player), copper(talk.bid), goods);
             money.settle(operation, quote);
         } catch (TradeRejected rejected) {
-            say(player, talk.kind, rejected.reason() == TradeRejected.Reason.FUNDS ? "poor" : "cannot");
+            say(player, talk.kind, refusal(rejected, "poor", TradeRejected.Full.PAYER));
             offer(player, talk, LOOK, LEAVE);
             return;
         }
