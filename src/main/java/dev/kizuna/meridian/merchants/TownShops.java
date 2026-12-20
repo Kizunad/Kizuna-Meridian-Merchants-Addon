@@ -2,6 +2,8 @@ package dev.kizuna.meridian.merchants;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import dev.kizuna.meridian.humanoid.fabric.HumanoidApproaches;
+import dev.kizuna.meridian.humanoid.fabric.HumanoidReactions;
 import dev.kizuna.meridian.humanoid.fabric.HumanoidVisitors;
 import dev.kizuna.meridian.humanoid.server.HumanoidTier;
 import dev.kizuna.meridian.story.fabric.StorySkins;
@@ -21,6 +23,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.npc.wanderingtrader.WanderingTrader;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
 
@@ -96,6 +99,11 @@ final class TownShops extends SavedData {
 
     // ---------- 入座 ----------
 
+    /** 掌柜挨打的反应配置键。 */
+    static final String REACTION = "meridian_merchants:keeper";
+    /** 掌柜吓跑以后隔多久回店（一日）。 */
+    static final int BACK = 24000;
+
     /** 每秒一次：这位玩家站在哪座聚落里，就把那里登记的商人请到位。 */
     void patrol(ServerLevel level, ServerPlayer player) {
         var settlement = WildSettlements.containing(level, player.blockPosition());
@@ -103,19 +111,25 @@ final class TownShops extends SavedData {
             return;
         }
         for (var kind : MerchantKinds.at(settlement.get().kind())) {
-            settlement.get().house(kind.house()).ifPresent(house -> seat(level, settlement.get().id(), house, kind));
+            settlement.get().house(kind.house())
+                    .ifPresent(house -> seat(level, player, settlement.get().id(), house, kind));
         }
     }
 
     /** 请这类商人坐进这间屋；已经在了就是他。站位所在区块还没跑实体时不动，等下一次。 */
     Optional<Mob> seat(ServerLevel level, String settlement, WildHouse house, MerchantKind kind) {
+        return seat(level, null, settlement, house, kind);
+    }
+
+    /** 同上，由走进聚落的这名玩家引来：柜台有人看得见时，掌柜从看不见的地方走进店（{@link #seat(ServerLevel, ServerPlayer, String, BlockPos, float, MerchantKind)}）。 */
+    Optional<Mob> seat(ServerLevel level, ServerPlayer player, String settlement, WildHouse house, MerchantKind kind) {
         var id = merchantId(settlement, kind.id());
         var known = shops.get(id);
         var post = known != null ? Optional.of(known.post()) : post(level, house);
         if (post.isEmpty()) {
             return Optional.empty();
         }
-        return seat(level, settlement, post.get(), house.facing().toYRot(), kind);
+        return seat(level, player, settlement, post.get(), house.facing().toYRot(), kind);
     }
 
     /**
@@ -132,17 +146,46 @@ final class TownShops extends SavedData {
 
     /** 请一位商人坐到指定站位上（测试也走这里）。人已在场就直接认他。 */
     Optional<Mob> seat(ServerLevel level, String settlement, BlockPos post, float facing, MerchantKind kind) {
+        return seat(level, null, settlement, post, facing, kind);
+    }
+
+    /**
+     * 同上。坐店的本来就在店里：柜台那一格此刻没人看得见（屋里没人、隔着墙）就当场坐好；
+     * 有人看得见（玩家已站在店里、看着柜台）不许当面冒出来（用户 12-15、orch 12-16）——
+     * 从看不见的远处生成、走进店到柜台后头（{@link HumanoidVisitors#enter}，走到前不做买卖；一直找不到看不见的地方走来时
+     * 照它的上限直接站到位）。游戏里都由走进聚落的玩家引来（{@link #patrol}）；没有玩家的（测试直接摆一位）直接坐好。
+     */
+    Optional<Mob> seat(ServerLevel level, ServerPlayer player, String settlement, BlockPos post, float facing,
+                       MerchantKind kind) {
         var id = merchantId(settlement, kind.id());
         if (level.getEntity(id) instanceof Mob present && present.entityTags().contains(KEEPER)) {
-            // 旧存档里先坐下的掌柜也穿上、也换站姿；已穿着同一张、已有同一种就不动。
+            if (HumanoidVisitors.withdrawing(present)) {
+                // 走不到柜台、转成撤走的那一位：由他走远消失，之后再请新的一位。
+                return Optional.empty();
+            }
+            // 旧存档里先坐下的掌柜也穿上、也换站姿、也补上挨打的反应；已穿着同一张、已有同一种就不动。
             dress(present, kind);
+            if (HumanoidReactions.profileOf(present).isEmpty()) {
+                HumanoidReactions.assign(present, REACTION, settlement, post);
+            }
+            if (HumanoidApproaches.phase(id).filter(phase -> phase == HumanoidApproaches.Phase.ARRIVED).isPresent()) {
+                // 刚走到柜台后头：接过来，转向店门那一面站好。
+                HumanoidApproaches.release(id);
+                face(present, facing);
+            }
             return Optional.of(present);
         }
         if (!level.isPositionEntityTicking(post)) {
             return Optional.empty();
         }
         var form = new HumanoidVisitors.Guest<>(EntityTypes.WANDERING_TRADER, HumanoidTier.MORTAL);
-        var guest = HumanoidVisitors.arrive(level, post, id, Component.translatable(kind.key() + "name"), form);
+        var name = Component.translatable(kind.key() + "name");
+        Optional<WanderingTrader> guest;
+        if (player != null && player.level() == level) {
+            guest = HumanoidVisitors.enter(player, id, name, form, post);
+        } else {
+            guest = HumanoidVisitors.arrive(level, post, id, name, form);
+        }
         if (guest.isEmpty()) {
             return Optional.empty();
         }
@@ -151,14 +194,21 @@ final class TownShops extends SavedData {
         keeper.addTag(KIND_TAG + kind.id());
         keeper.addTag("meridian.no_taunt");
         dress(keeper, kind);
-        keeper.setYRot(facing);
-        keeper.setYHeadRot(facing);
-        keeper.setYBodyRot(facing);
+        HumanoidReactions.assign(keeper, REACTION, settlement, post);
+        if (HumanoidVisitors.ready(keeper)) {
+            face(keeper, facing);
+        }
         // 头一回入座，或者原来那位没了、换新人坐店：背囊是空的，当天重新开张。
         shops.put(id, new Shop(id, kind.id(), settlement, post, facing, Long.MIN_VALUE));
         setDirty();
         open(level, keeper, kind);
         return Optional.of(keeper);
+    }
+
+    private static void face(Mob keeper, float facing) {
+        keeper.setYRot(facing);
+        keeper.setYHeadRot(facing);
+        keeper.setYBodyRot(facing);
     }
 
     /** 今天还没开张就开张：摆货、补钱匣。玩家搭话、商人入座时都会问一次。 */

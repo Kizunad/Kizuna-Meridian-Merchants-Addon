@@ -2,6 +2,8 @@ package dev.kizuna.meridian.merchants;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.kizuna.meridian.humanoid.fabric.HumanoidReactions;
+import dev.kizuna.meridian.humanoid.fabric.HumanoidVisitors;
 import dev.kizuna.meridian.story.fabric.StorySkins;
 import dev.kizuna.meridian.story.server.MerchantStanding;
 import dev.kizuna.meridian.story.server.MerchantStanding.Reputation;
@@ -57,6 +59,182 @@ public final class ShopSeatGameTest {
         test.assertTrue(again == keeper, "同一位掌柜又生了一个");
         keeper.discard();
         test.succeed();
+    }
+
+    @GameTest(maxTicks = 1800)
+    public void keeperWalksInWhenTheCounterIsWatched(GameTestHelper test) {
+        // 玩家已站在店里、看着柜台时掌柜不许当面冒出来（用户 12-15、orch 12-16 11:34）：
+        // 从玩家看不见的远处生成、走进来站到柜台后头；走到前不做买卖。
+        var shop = new ShopFixture(test, ShopFixture.NEUTRAL, 0);
+        var level = test.getLevel();
+        var post = shop.keeper.blockPosition();
+        var id = shop.keeper.getUUID();
+        shop.keeper.discard();
+        var front = post.east(4);
+        level.setBlockAndUpdate(front.below(), Blocks.STONE.defaultBlockState());
+        stand(shop, front, net.minecraft.world.phys.Vec3.atCenterOf(post));
+        test.assertTrue(HumanoidVisitors.seen(level, post), "前提不成立：柜台前 4 格的客人看不见站位 " + where(shop));
+        // 测试里的客人不带区块加载；正式玩家视距内的区块本来就在，掌柜要从 24–48 格外的暗处走来，先把那一圈载上。
+        var forced = forceAround(level, post);
+        // 测试区的站位垫在地面上方几格的一块石头上，四面悬空，从地上走不上去：背着客人那边砌一道台阶下到地面，
+        // 像正式店铺一样有路进柜台。
+        int steps = stairsDown(level, post, net.minecraft.core.Direction.WEST);
+        var problems = new java.util.ArrayList<String>();
+        var spawned = new net.minecraft.world.phys.Vec3[1];
+        var last = new net.minecraft.world.phys.Vec3[1];
+        test.succeedWhen(() -> {
+            // 每刻把客人摆回柜台前、看着柜台：假玩家的挪位和视线会被连接那头拉回去，只摆一次会悄悄转开。
+            stand(shop, front, net.minecraft.world.phys.Vec3.atCenterOf(post));
+            if (spawned[0] == null && !HumanoidVisitors.seen(level, post)) {
+                problems.add("前提不成立：看着柜台却看不见站位 " + where(shop));
+            }
+            var keeper = TownShops.get(level).seat(level, shop.player, shop.settlement, post, 0, shop.kind);
+            if (keeper.isPresent() && spawned[0] == null) {
+                var mob = keeper.get();
+                spawned[0] = mob.position();
+                if (HumanoidVisitors.seen(level, mob.blockPosition())) {
+                    problems.add("掌柜在客人看得见的地方现身：" + mob.blockPosition().toShortString());
+                }
+                if (mob.position().distanceTo(net.minecraft.world.phys.Vec3.atBottomCenterOf(post)) < 16) {
+                    problems.add("掌柜现身处离柜台太近：" + mob.blockPosition().toShortString());
+                }
+                if (HumanoidVisitors.ready(mob)) {
+                    problems.add("掌柜一现身就算到了柜台");
+                }
+            }
+            if (keeper.isPresent() && last[0] != null && keeper.get().position().distanceTo(last[0]) >= 2) {
+                problems.add("掌柜一刻挪了 " + Math.round(keeper.get().position().distanceTo(last[0])) + " 格");
+            }
+            last[0] = keeper.map(net.minecraft.world.entity.Mob::position).orElse(null);
+            test.assertTrue(problems.isEmpty(), String.join("；", problems));
+            test.assertTrue(keeper.isPresent() && HumanoidVisitors.ready(keeper.get()), "等掌柜走到柜台后头：台阶 "
+                    + steps + " 级，掌柜 " + keeper.map(mob -> mob.blockPosition().toShortString()) + "，走来 "
+                    + dev.kizuna.meridian.humanoid.fabric.HumanoidApproaches.phase(id) + "，" + where(shop));
+            test.assertTrue(keeper.get().position().distanceTo(net.minecraft.world.phys.Vec3.atBottomCenterOf(post)) <= 1.0,
+                    "掌柜没站到柜台后头：" + keeper.get().blockPosition().toShortString());
+            keeper.get().discard();
+            release(level, forced);
+            shop.close();
+        });
+    }
+
+    /**
+     * 玩家全程盯着柜台 1200 刻、四下又没载区块找不到暗处走来：掌柜一直不出现，绝不当面站上去（orch 12-16 20:14）；
+     * 背过身那一刻才站好（或从背后的暗处走来）。
+     */
+    @GameTest(maxTicks = STARE + 1200)
+    public void keeperNeverPopsUpWhileTheCounterIsStaredAt(GameTestHelper test) {
+        var shop = new ShopFixture(test, ShopFixture.NEUTRAL, 0);
+        var level = test.getLevel();
+        var post = shop.keeper.blockPosition();
+        shop.keeper.discard();
+        var front = post.east(4);
+        level.setBlockAndUpdate(front.below(), Blocks.STONE.defaultBlockState());
+        var problems = new java.util.ArrayList<String>();
+        var first = new boolean[1];
+        long start = level.getGameTime();
+        test.succeedWhen(() -> {
+            boolean staring = level.getGameTime() - start < STARE;
+            var counter = net.minecraft.world.phys.Vec3.atCenterOf(post);
+            var eye = net.minecraft.world.phys.Vec3.atBottomCenterOf(front).add(0, shop.player.getEyeHeight(), 0);
+            // 前 STARE 刻每刻都站在柜台前正对柜台；之后背过身去。
+            stand(shop, front, staring ? counter : eye.add(eye.subtract(counter)));
+            if (staring && !HumanoidVisitors.seen(level, post) && problems.isEmpty()) {
+                problems.add("前提不成立：盯着柜台却看不见站位 " + where(shop) + "，站位 " + post.toShortString()
+                        + "，第 " + (level.getGameTime() - start) + " 刻");
+            }
+            var keeper = TownShops.get(level).seat(level, shop.player, shop.settlement, post, 0, shop.kind);
+            if (keeper.isPresent() && !first[0]) {
+                first[0] = true;
+                if (HumanoidVisitors.seen(level, keeper.get().blockPosition())) {
+                    problems.add("掌柜在客人看得见的地方现身：" + keeper.get().blockPosition().toShortString()
+                            + "，盯了 " + (level.getGameTime() - start) + " 刻");
+                }
+            }
+            test.assertTrue(problems.isEmpty(), String.join("；", problems));
+            test.assertTrue(!staring && keeper.isPresent() && HumanoidVisitors.ready(keeper.get()),
+                    "等背过身后掌柜站好：站位有人看得见 " + HumanoidVisitors.seen(level, post) + "，站位 tick "
+                            + level.isPositionEntityTicking(post) + "，强制 "
+                            + level.getForceLoadedChunks().contains(net.minecraft.world.level.ChunkPos.containing(post).pack())
+                            + "，掌柜 " + keeper.map(mob -> mob.blockPosition().toShortString() + " ready "
+                                    + HumanoidVisitors.ready(mob)) + "，走来 "
+                            + dev.kizuna.meridian.humanoid.fabric.HumanoidApproaches.phase(
+                                    TownShops.merchantId(shop.settlement, shop.kind.id())) + "，" + where(shop));
+            keeper.get().discard();
+            shop.close();
+        });
+    }
+
+    private static final int STARE = 1200;
+
+    /** 把客人摆到 {@code feet}、看向 {@code target}。 */
+    private static void stand(ShopFixture shop, BlockPos feet, net.minecraft.world.phys.Vec3 target) {
+        var player = shop.player;
+        player.teleportTo(feet.getX() + 0.5, feet.getY(), feet.getZ() + 0.5);
+        player.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+        player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, target);
+    }
+
+    private static String where(ShopFixture shop) {
+        var player = shop.player;
+        return "客人在 " + player.blockPosition().toShortString() + " 朝 " + Math.round(player.getYRot()) + "/"
+                + Math.round(player.getXRot()) + " 脚下 " + player.level().getBlockState(player.blockPosition()).getBlock()
+                + " 眼前 " + player.level().getBlockState(BlockPos.containing(player.getEyePosition())).getBlock();
+    }
+
+    /**
+     * 掌柜走来的那一圈（站位四周 4 个区块）强制载入，返回这次新强制的那些。原本就强制着的（GameTest 给同批别的用例的结构
+     * 强制的区块）不记：12-17 一遍里这条过了以后把四周一圈全撤了强制，连 15 格外同批「盯着柜台」那条的站位区块也撤了，
+     * 那边站位不再 tick，掌柜一直请不来。
+     */
+    private static java.util.List<net.minecraft.world.level.ChunkPos> forceAround(net.minecraft.server.level.ServerLevel level,
+                                                                                 BlockPos post) {
+        var mine = new java.util.ArrayList<net.minecraft.world.level.ChunkPos>();
+        for (int dx = -WALK_CHUNKS; dx <= WALK_CHUNKS; dx++) {
+            for (int dz = -WALK_CHUNKS; dz <= WALK_CHUNKS; dz++) {
+                var chunk = new net.minecraft.world.level.ChunkPos((post.getX() >> 4) + dx, (post.getZ() >> 4) + dz);
+                if (level.setChunkForced(chunk.x(), chunk.z(), true)) {
+                    mine.add(chunk);
+                }
+            }
+        }
+        return mine;
+    }
+
+    /** 只撤 {@link #forceAround} 这次新强制的区块。 */
+    private static void release(net.minecraft.server.level.ServerLevel level,
+                                java.util.List<net.minecraft.world.level.ChunkPos> forced) {
+        forced.forEach(chunk -> level.setChunkForced(chunk.x(), chunk.z(), false));
+    }
+
+    private static final int WALK_CHUNKS = 4;
+    private static final int MAX_STAIRS = 32;
+
+    /** 台阶走完后在地面高度再开的平路长度：穿过测试区四周垫起来、挖下去的那圈，接上远处的空地。 */
+    private static final int LANE = 12;
+
+    /**
+     * 从站位朝 side 砌一级降一格的台阶，一直降到远处地面的高度（看高度图，不看脚下：测试区四周有别的用例垫的石头，
+     * 12-17 一遍里第一级脚下就是实地、砌了 0 级，掌柜的路全断在站位正下方 4 格）；每级垫实、上方留三格空，
+     * 再在地面高度往外开一段平路。返回砌了几级。
+     */
+    private static int stairsDown(net.minecraft.server.level.ServerLevel level, BlockPos post, net.minecraft.core.Direction side) {
+        // 取几处远点里最低的：单取一处可能正落在旁边用例的台子上。
+        int ground = Integer.MAX_VALUE;
+        for (int d = 24; d <= 56; d += 8) {
+            var far = post.relative(side, d);
+            ground = Math.min(ground, level.getHeight(
+                    net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, far.getX(), far.getZ()));
+        }
+        int steps = Math.max(0, Math.min(MAX_STAIRS, post.getY() - ground));
+        for (int k = 1; k <= steps + LANE; k++) {
+            var feet = post.relative(side, k).atY(post.getY() - Math.min(k, steps));
+            for (int up = 0; up < 3; up++) {
+                level.setBlockAndUpdate(feet.above(up), Blocks.AIR.defaultBlockState());
+            }
+            level.setBlockAndUpdate(feet.below(), Blocks.STONE.defaultBlockState());
+        }
+        return steps;
     }
 
     @GameTest(maxTicks = 100)
@@ -119,6 +297,83 @@ public final class ShopSeatGameTest {
         test.succeed();
     }
 
+    // ---- 逐人（任务书 V012-G 三）：正式登记的每类掌柜挨打先求饶，再打就跑；不当面现身由上面走来、盯柜台两条管 ----
+
+    /** 挨打以后几刻内要进入反应。 */
+    private static final int REACT_TICKS = 40;
+    private static final java.util.Map<java.util.UUID, List<HumanoidReactions.Phase>> PHASES =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    static {
+        HumanoidReactions.CHANGED.register((mob, phase, attacker) -> PHASES.computeIfAbsent(mob.getUUID(),
+                id -> java.util.Collections.synchronizedList(new java.util.ArrayList<>())).add(phase));
+    }
+
+    @GameTest(maxTicks = 600)
+    public void castApothecaryBegsThenFleesWhenStruck(GameTestHelper test) {
+        struck(test, "apothecary");
+    }
+
+    @GameTest(maxTicks = 600)
+    public void castWeaponsmithBegsThenFleesWhenStruck(GameTestHelper test) {
+        struck(test, "weaponsmith");
+    }
+
+    @GameTest(maxTicks = 600)
+    public void castBooksellerBegsThenFleesWhenStruck(GameTestHelper test) {
+        struck(test, "bookseller");
+    }
+
+    private static void struck(GameTestHelper test, String name) {
+        var shop = new ShopFixture(test, net.minecraft.resources.Identifier.fromNamespaceAndPath(MerchantsMod.MOD_ID, name), 0);
+        var keeper = shop.keeper;
+        test.assertTrue(HumanoidReactions.profileOf(keeper).equals(HumanoidReactions.profile(TownShops.REACTION)),
+                name + " 掌柜挂的反应不对：" + HumanoidReactions.profileOf(keeper));
+        strike(test, shop, keeper, name);
+    }
+
+    /**
+     * 闹事的人挥一拳：另放一个不动脑子的僵尸当打人的。夹具里的客人没有 body_view 通道，身体一上来就被暂停，
+     * 记在他名下的伤害都会被人体宿主以 BODY_PAUSED 拦下；掌柜的反应认的是「活物打了我」，换个打人的不改测的东西。
+     */
+    private static void punch(GameTestHelper test, net.minecraft.world.entity.Mob keeper,
+                              net.minecraft.world.entity.LivingEntity rowdy) {
+        var level = (net.minecraft.server.level.ServerLevel) keeper.level();
+        keeper.invulnerableTime = 0;
+        keeper.hurtServer(level, level.damageSources().mobAttack(rowdy), 1);
+    }
+
+    private static net.minecraft.world.entity.LivingEntity rowdy(GameTestHelper test) {
+        var rowdy = test.spawnWithNoFreeWill(net.minecraft.world.entity.EntityTypes.ZOMBIE, new BlockPos(2, 1, 2));
+        rowdy.setInvulnerable(true);
+        return rowdy;
+    }
+
+    private static void strike(GameTestHelper test, ShopFixture shop, net.minecraft.world.entity.Mob keeper,
+                               String name) {
+        var rowdy = rowdy(test);
+        punch(test, keeper, rowdy);
+        test.runAfterDelay(REACT_TICKS, () -> {
+            test.assertTrue(phases(keeper).contains(HumanoidReactions.Phase.PLEADING),
+                    name + " 掌柜挨打没求饶：" + phases(keeper));
+            int before = phases(keeper).size();
+            punch(test, keeper, rowdy);
+            test.runAfterDelay(REACT_TICKS, () -> {
+                var after = phases(keeper);
+                test.assertTrue(after.subList(Math.min(before, after.size()), after.size())
+                        .contains(HumanoidReactions.Phase.FLEEING), name + " 掌柜求过饶再挨打没跑：" + after);
+                test.assertTrue(keeper.isAlive(), name + " 掌柜被打死了（照旧伤不着）");
+                keeper.discard();
+                shop.close();
+                test.succeed();
+            });
+        });
+    }
+
+    private static List<HumanoidReactions.Phase> phases(net.minecraft.world.entity.Mob mob) {
+        return List.copyOf(PHASES.getOrDefault(mob.getUUID(), List.of()));
+    }
+
     private static void need(GameTestHelper test, JsonObject zh, JsonObject en, String key) {
         test.assertTrue(zh.has(key) && en.has(key), "缺台词 " + key);
     }
@@ -130,5 +385,38 @@ public final class ShopSeatGameTest {
         } catch (java.io.IOException | NullPointerException missing) {
             throw new IllegalStateException("读不到语言文件 " + path, missing);
         }
+    }
+
+    // ---- orch 12-18 05:10：身体暂停中的玩家出手（握手没完、body_view 迟到那几刻）不许抛到伤害事件外，伤害照常结算 ----
+
+    /** 夹具里的客人没有 body_view 通道，进服后第一次身体更新就被暂停；等它停稳再出手。 */
+    private static final int PAUSE_SETTLE = 40;
+
+    @GameTest(maxTicks = 200)
+    public void pausedBodyPlayerPunchesVillagerWithoutThrowing(GameTestHelper test) {
+        var shop = new ShopFixture(test, ShopFixture.NEUTRAL, 0);
+        var villager = test.spawnWithNoFreeWill(net.minecraft.world.entity.EntityTypes.VILLAGER, new BlockPos(2, 1, 2));
+        test.runAfterDelay(PAUSE_SETTLE, () -> {
+            var level = (net.minecraft.server.level.ServerLevel) villager.level();
+            float before = villager.getHealth();
+            villager.invulnerableTime = 0;
+            try {
+                villager.hurtServer(level, level.damageSources().playerAttack(shop.player), 2);
+            } catch (RuntimeException thrown) {
+                // 抛出来就把出处写进失败行，orch 拿去派给出处那个仓。
+                var where = java.util.Arrays.stream(thrown.getStackTrace())
+                        .filter(frame -> frame.getClassName().startsWith("dev.kizuna")).limit(6)
+                        .map(frame -> frame.getClassName() + "." + frame.getMethodName() + ":" + frame.getLineNumber())
+                        .toList();
+                shop.close();
+                test.fail("身体暂停的玩家打村民抛出了伤害事件：" + thrown + " 出处 " + where);
+                return;
+            }
+            test.assertTrue(villager.getHealth() < before,
+                    "身体暂停的玩家打村民没结算伤害：" + before + " -> " + villager.getHealth());
+            villager.discard();
+            shop.close();
+            test.succeed();
+        });
     }
 }

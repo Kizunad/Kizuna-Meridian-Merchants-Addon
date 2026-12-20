@@ -63,7 +63,10 @@ final class ShopFixture implements AutoCloseable {
         MORALITY.put(id, morality);
         var profile = new GameProfile(id, "shop_" + id.toString().substring(0, NAME));
         player = new ServerPlayer(level.getServer(), level, profile, ClientInformation.createDefault());
-        connection = new RecordingConnection(List.of());
+        // 带上动画的 play / stop 通道：不带的话握手期（600 刻）一过就被 Players-Animation 踢下线，长测试后半段等于没人看着。
+        connection = new RecordingConnection(List.of(
+                Identifier.parse("kizuna_players_animation:play"),
+                Identifier.parse("kizuna_players_animation:stop")));
         TestPlayers.logIn(player, connection);
         player.getInventory().clearContent();
         var spot = test.absolutePos(new BlockPos(2, 1, 1));

@@ -1,14 +1,16 @@
 package dev.kizuna.meridian.merchants;
 
+import dev.kizuna.meridian.humanoid.fabric.HumanoidReactions;
+import dev.kizuna.meridian.humanoid.fabric.HumanoidVisitors;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
-import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.Level;
 
@@ -51,16 +53,25 @@ public final class MerchantsMod implements ModInitializer {
             if (!(entity instanceof Mob mob) || !mob.entityTags().contains(TownShops.KEEPER)) {
                 return InteractionResult.PASS;
             }
-            if (player instanceof ServerPlayer server && player.isShiftKeyDown()) {
+            // 挨了打正在求饶、逃、躲、往回走的掌柜不做买卖；还走在来店的路上的也不做，等人到了柜台后头。
+            if (player instanceof ServerPlayer server && player.isShiftKeyDown() && !HumanoidReactions.busy(mob)
+                    && HumanoidVisitors.ready(mob)) {
                 COUNTER.greet(server, mob);
             }
             return InteractionResult.SUCCESS;
         });
-        // 坐店的掌柜打不得也伤不着：第一刀不做动手的后果（黑店那刀一起定）。
-        AttackEntityCallback.EVENT.register((player, level, hand, entity, hit) ->
-                entity instanceof Mob mob && mob.entityTags().contains(TownShops.KEEPER)
-                        ? InteractionResult.FAIL : InteractionResult.PASS);
-        ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) ->
-                !entity.entityTags().contains(TownShops.KEEPER));
+        // 坐店的掌柜照旧伤不着（能不能打伤待用户定，会话仓 npc-react/INVENTORY.md 问题 2），
+        // 但不再站着挨打（用户 12-15）：先求饶，再打就跑出店躲开，隔一日回来坐店。
+        HumanoidReactions.define(TownShops.REACTION,
+                new HumanoidReactions.Profile(HumanoidReactions.Kind.PLEAD_THEN_FLEE, null, TownShops.BACK, 0, false));
+        ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> {
+            if (!entity.entityTags().contains(TownShops.KEEPER)) {
+                return true;
+            }
+            if (entity instanceof Mob mob && source.getEntity() instanceof LivingEntity attacker) {
+                HumanoidReactions.provoke(mob, attacker);
+            }
+            return false;
+        });
     }
 }
