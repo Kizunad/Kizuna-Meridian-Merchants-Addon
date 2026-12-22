@@ -2,6 +2,10 @@ package dev.kizuna.meridian.merchants;
 
 import dev.kizuna.meridian.humanoid.fabric.HumanoidReactions;
 import dev.kizuna.meridian.humanoid.fabric.HumanoidVisitors;
+import dev.kizuna.meridian.inventory.MobInventories;
+import dev.kizuna.meridian.inventory.MobInventory;
+import dev.kizuna.meridian.story.fabric.StoryKillings;
+import java.util.Optional;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -10,8 +14,9 @@ import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 
 /**
@@ -24,6 +29,24 @@ public final class MerchantsMod implements ModInitializer {
     /** 每秒看一眼在线玩家：走进哪座聚落、走近哪位掌柜。 */
     private static final int PATROL = 20;
     static final ShopCounter COUNTER = new ShopCounter();
+    /** 人物页上「杀了城镇掌柜」那一笔：缘由键和品德分（同货郎、鬼市摊主）。 */
+    static final String SLAIN_KEEPER = "town_keeper.slain_keeper";
+    static final int KILL_KEEPER = -20;
+
+    /** 掌柜背囊里的货和钱、身上的东西全清掉，死了不掉。 */
+    static void strip(Mob keeper) {
+        // 掉落表也不出东西（技法卷轴之类），免得换一个掌柜再杀一回刷卷轴。
+        keeper.addTag(StoryKillings.NO_LOOT);
+        if (MobInventories.supports(keeper)) {
+            var pack = MobInventories.open(keeper);
+            for (int slot = 0; slot < MobInventory.SIZE; slot++) {
+                pack.extract(slot, Integer.MAX_VALUE);
+            }
+        }
+        for (var slot : EquipmentSlot.values()) {
+            keeper.setItemSlot(slot, ItemStack.EMPTY);
+        }
+    }
 
     @Override
     public void onInitialize() {
@@ -60,18 +83,29 @@ public final class MerchantsMod implements ModInitializer {
             }
             return InteractionResult.SUCCESS;
         });
-        // 坐店的掌柜照旧伤不着（能不能打伤待用户定，会话仓 npc-react/INVENTORY.md 问题 2），
-        // 但不再站着挨打（用户 12-15）：先求饶，再打就跑出店躲开，隔一日回来坐店。
+        // 掌柜挨打先求饶，再打就跑出店躲开，隔一日回来坐店（用户 12-15）；能打伤打死（用户 12-18），
+        // 挨打的反应由 Humanoid 的伤害回调起。
         HumanoidReactions.define(TownShops.REACTION,
                 new HumanoidReactions.Profile(HumanoidReactions.Kind.PLEAD_THEN_FLEE, null, TownShops.BACK, 0, false));
-        ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> {
-            if (!entity.entityTags().contains(TownShops.KEEPER)) {
-                return true;
+        ServerLivingEntityEvents.ALLOW_DEATH.register((entity, source, amount) -> {
+            // 货在店里、钱在钱匣里，都不跟着人掉（用户 12-18：防刷钱）。
+            if (entity instanceof Mob mob && mob.entityTags().contains(TownShops.KEEPER)) {
+                strip(mob);
             }
-            if (entity instanceof Mob mob && source.getEntity() instanceof LivingEntity attacker) {
-                HumanoidReactions.provoke(mob, attacker);
+            return true;
+        });
+        ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
+            if (!(entity instanceof Mob mob) || !mob.entityTags().contains(TownShops.KEEPER)) {
+                return;
             }
-            return false;
+            var server = mob.level().getServer();
+            var killer = source.getEntity() instanceof ServerPlayer player ? Optional.of(player)
+                    : Optional.<ServerPlayer>empty();
+            boolean known = TownShops.get(server.overworld()).slain(server.overworld(), mob,
+                    killer.map(ServerPlayer::getUUID));
+            if (known) {
+                killer.ifPresent(player -> StoryKillings.record(player, SLAIN_KEEPER, mob.getUUID(), KILL_KEEPER));
+            }
         });
     }
 }

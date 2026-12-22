@@ -117,7 +117,30 @@ final class ShopCounter {
     static Verdict judge(ServerPlayer player, MerchantKind kind, Mob keeper) {
         var gossip = MerchantStandings.gossip(player, keeper.blockPosition(), VILLAGE);
         var reputation = new Reputation(morality.applyAsInt(player), gossip, OptionalInt.empty());
-        return MerchantStanding.judge(kind.leaning(), reputation);
+        var verdict = MerchantStanding.judge(kind.leaning(), reputation);
+        if (TownShops.get(player.level()).wary(player.level(), keeper, player.getUUID())) {
+            // 他杀了同聚落的掌柜，还没过几天：这里的掌柜对他冷淡一档（用户 12-18）。
+            return cooled(verdict);
+        }
+        return verdict;
+    }
+
+    /** 冷一档加的价（千分比）：大致是品德表里相邻两档之间的差。 */
+    static final int CHILL = 1150;
+
+    /** 话档往疏远挪一档、价码加一成半；本来就最冷的那档（提防）再冷就不做。 */
+    static Verdict cooled(Verdict verdict) {
+        if (!verdict.serves()) {
+            return verdict;
+        }
+        var tones = MerchantStanding.Tone.values();
+        var tone = tones[Math.min(verdict.tone().ordinal() + 1, tones.length - 1)];
+        if (tone == MerchantStanding.Tone.REFUSE) {
+            return new Verdict(false /* serves */, 0, tone, verdict.band());
+        }
+        int permille = Math.clamp((long) verdict.permille() * CHILL / MerchantStanding.PAR, MerchantStanding.FLOOR,
+                MerchantStanding.CEILING);
+        return new Verdict(true /* serves */, permille, tone, verdict.band());
     }
 
     // ---------- 走近与离开 ----------

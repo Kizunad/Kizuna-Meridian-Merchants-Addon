@@ -87,5 +87,9 @@
   "merchant.meridian_merchants.weaponsmith.want.wary": "「这位爷这%s沾的是是非，我收了得担风险，只能出这价。」",
   "merchant.meridian_merchants.echo": "你：%s",
   "merchant.meridian_merchants.expired": "话已过去，如今不再作数。",
-  "merchant.meridian_merchants.unavailable": "眼下还办不成这事。"
+  "merchant.meridian_merchants.unavailable": "眼下还办不成这事。",
+  "merchant.meridian_merchants.apothecary.successor.name": "新来的药铺掌柜",
+  "merchant.meridian_merchants.bookseller.successor.name": "新来的书铺掌柜",
+  "merchant.meridian_merchants.weaponsmith.successor.name": "新来的铁匠掌柜",
+  "story.meridian_story.wuxia.deed.town_keeper.slain_keeper": "· 杀了城里坐店的掌柜　%1$s"
 }

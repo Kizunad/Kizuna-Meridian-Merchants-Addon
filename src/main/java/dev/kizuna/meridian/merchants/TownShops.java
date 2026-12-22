@@ -46,19 +46,32 @@ final class TownShops extends SavedData {
     private static final int INSIDE = 2;
     private static final int SEARCH = 4;
 
-    /** 一位坐店商人：身份、哪类、哪座聚落、站哪、朝哪、哪天开过张（还没开过是最小值）。 */
-    record Shop(UUID merchant, Identifier kind, String settlement, BlockPos post, float facing, long stocked) {
+    /**
+     * 一位坐店商人：身份、哪类、哪座聚落、站哪、朝哪、哪天开过张（还没开过是最小值）。
+     * 掌柜被打死以后（用户 12-18）：{@code generation} 换过几任（0 是原来那位），{@code vacantUntil} 这家店关到哪一刻，
+     * {@code wary} 杀了同聚落掌柜的玩家 → 这里的掌柜对他冷淡到哪一刻。
+     */
+    record Shop(UUID merchant, Identifier kind, String settlement, BlockPos post, float facing, long stocked,
+                int generation, long vacantUntil, Map<UUID, Long> wary) {
         static final Codec<Shop> CODEC = RecordCodecBuilder.create(b -> b.group(
                 UUIDUtil.STRING_CODEC.fieldOf("merchant").forGetter(Shop::merchant),
                 Identifier.CODEC.fieldOf("kind").forGetter(Shop::kind),
                 Codec.STRING.fieldOf("settlement").forGetter(Shop::settlement),
                 BlockPos.CODEC.fieldOf("post").forGetter(Shop::post),
                 Codec.FLOAT.fieldOf("facing").forGetter(Shop::facing),
-                Codec.LONG.fieldOf("stocked").forGetter(Shop::stocked)
+                Codec.LONG.fieldOf("stocked").forGetter(Shop::stocked),
+                Codec.INT.optionalFieldOf("generation", 0).forGetter(Shop::generation),
+                Codec.LONG.optionalFieldOf("vacant_until", Long.MIN_VALUE).forGetter(Shop::vacantUntil),
+                Codec.unboundedMap(UUIDUtil.STRING_CODEC, Codec.LONG).optionalFieldOf("wary", Map.of())
+                        .forGetter(Shop::wary)
         ).apply(b, Shop::new));
 
+        Shop(UUID merchant, Identifier kind, String settlement, BlockPos post, float facing, long stocked) {
+            this(merchant, kind, settlement, post, facing, stocked, 0, Long.MIN_VALUE, Map.of());
+        }
+
         Shop stocked(long day) {
-            return new Shop(merchant, kind, settlement, post, facing, day);
+            return new Shop(merchant, kind, settlement, post, facing, day, generation, vacantUntil, wary);
         }
     }
 
@@ -80,8 +93,64 @@ final class TownShops extends SavedData {
     }
 
     static UUID merchantId(String settlement, Identifier kind) {
+        return merchantId(settlement, kind, 0);
+    }
+
+    /** 第几任掌柜的身份：0 是原来那位（和老档一致），之后每换一任一个新身份。 */
+    static UUID merchantId(String settlement, Identifier kind, int generation) {
         String name = "meridian_merchants:keeper/" + settlement + "/" + kind;
+        if (generation > 0) {
+            name += "/" + generation;
+        }
         return UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** 这座聚落这类店的记录（不论现在是第几任）。 */
+    private Optional<Shop> slot(String settlement, Identifier kind) {
+        return shops.values().stream().filter(shop -> shop.settlement().equals(settlement) && shop.kind().equals(kind))
+                .findFirst();
+    }
+
+    // ---------- 掌柜被打死（用户 12-18） ----------
+
+    /** 掌柜死了以后店关几天、换新人。 */
+    static final long VACANT = 3 * DAY;
+    /** 同聚落别的掌柜对凶手冷淡几天。 */
+    static final long WARY = 3 * DAY;
+    /** 接替的新掌柜（还没有自己的皮肤：群演池里挑一张脸）。 */
+    static final String SUCCESSOR = "meridian_merchants.successor";
+
+    /**
+     * 掌柜死了：这家店当天关门，{@link #VACANT} 后换一位新掌柜（新身份、新名字、新脸，对玩家的口碑重新算）；
+     * 是玩家杀的，同聚落别的掌柜对他冷淡 {@link #WARY}。返回这是不是登记过的掌柜。
+     */
+    boolean slain(ServerLevel level, Mob keeper, Optional<UUID> killer) {
+        var shop = shops.get(keeper.getUUID());
+        if (shop == null) {
+            return false;
+        }
+        long now = level.getOverworldClockTime();
+        shops.put(shop.merchant(), new Shop(shop.merchant(), shop.kind(), shop.settlement(), shop.post(), shop.facing(),
+                Long.MIN_VALUE, shop.generation() + 1, now + VACANT, shop.wary()));
+        killer.ifPresent(player -> {
+            for (var other : List.copyOf(shops.values())) {
+                if (other.settlement().equals(shop.settlement())) {
+                    var wary = new HashMap<>(other.wary());
+                    wary.put(player, now + WARY);
+                    shops.put(other.merchant(), new Shop(other.merchant(), other.kind(), other.settlement(),
+                            other.post(), other.facing(), other.stocked(), other.generation(), other.vacantUntil(),
+                            Map.copyOf(wary)));
+                }
+            }
+        });
+        setDirty();
+        return true;
+    }
+
+    /** 这位掌柜此刻是不是对这名玩家冷淡（他杀了同聚落的掌柜，还没过 {@link #WARY}）。 */
+    boolean wary(ServerLevel level, Mob keeper, UUID player) {
+        var shop = shops.get(keeper.getUUID());
+        return shop != null && shop.wary().getOrDefault(player, Long.MIN_VALUE) > level.getOverworldClockTime();
     }
 
     Optional<Shop> shop(UUID merchant) {
@@ -123,8 +192,7 @@ final class TownShops extends SavedData {
 
     /** 同上，由走进聚落的这名玩家引来：柜台有人看得见时，掌柜从看不见的地方走进店（{@link #seat(ServerLevel, ServerPlayer, String, BlockPos, float, MerchantKind)}）。 */
     Optional<Mob> seat(ServerLevel level, ServerPlayer player, String settlement, WildHouse house, MerchantKind kind) {
-        var id = merchantId(settlement, kind.id());
-        var known = shops.get(id);
+        var known = slot(settlement, kind.id()).orElse(null);
         var post = known != null ? Optional.of(known.post()) : post(level, house);
         if (post.isEmpty()) {
             return Optional.empty();
@@ -137,7 +205,13 @@ final class TownShops extends SavedData {
      * 不摆拳架。站姿走 PA-Mobs 的公共平和待机池，闲时专属剪辑到了再另接。
      */
     static void dress(Mob keeper, MerchantKind kind) {
-        StorySkins.dress(keeper, kind.skin());
+        if (keeper.entityTags().contains(SUCCESSOR)) {
+            // 接替的新掌柜：群演池里一张脸，不穿原掌柜那张（用户 12-18：换人换新面孔）。
+            // 三家店的话里都是「他」，只从男子的脸里挑。
+            StorySkins.dressPasserby(keeper, "男", null);
+        } else {
+            StorySkins.dress(keeper, kind.skin());
+        }
         keeper.addTag(PLAYER_SKELETON);
         keeper.entityTags().stream().filter(tag -> tag.startsWith(CALM_PREFIX) && !tag.equals(CALM_PREFIX + kind.calm()))
                 .toList().forEach(keeper::removeTag);
@@ -157,7 +231,13 @@ final class TownShops extends SavedData {
      */
     Optional<Mob> seat(ServerLevel level, ServerPlayer player, String settlement, BlockPos post, float facing,
                        MerchantKind kind) {
-        var id = merchantId(settlement, kind.id());
+        var known = slot(settlement, kind.id());
+        if (known.isPresent() && known.get().vacantUntil() > level.getOverworldClockTime()) {
+            // 掌柜被打死了：店关着，过几天才来新人（用户 12-18）。
+            return Optional.empty();
+        }
+        int generation = known.map(Shop::generation).orElse(0);
+        var id = merchantId(settlement, kind.id(), generation);
         if (level.getEntity(id) instanceof Mob present && present.entityTags().contains(KEEPER)) {
             if (HumanoidVisitors.withdrawing(present)) {
                 // 走不到柜台、转成撤走的那一位：由他走远消失，之后再请新的一位。
@@ -179,7 +259,8 @@ final class TownShops extends SavedData {
             return Optional.empty();
         }
         var form = new HumanoidVisitors.Guest<>(EntityTypes.WANDERING_TRADER, HumanoidTier.MORTAL);
-        var name = Component.translatable(kind.key() + "name");
+        // 换过人的店：新掌柜新名字（待 Gemini）。
+        var name = Component.translatable(kind.key() + (generation == 0 ? "name" : "successor.name"));
         Optional<WanderingTrader> guest;
         if (player != null && player.level() == level) {
             guest = HumanoidVisitors.enter(player, id, name, form, post);
@@ -193,13 +274,19 @@ final class TownShops extends SavedData {
         keeper.addTag(KEEPER);
         keeper.addTag(KIND_TAG + kind.id());
         keeper.addTag("meridian.no_taunt");
+        if (generation > 0) {
+            keeper.addTag(SUCCESSOR);
+        }
         dress(keeper, kind);
         HumanoidReactions.assign(keeper, REACTION, settlement, post);
         if (HumanoidVisitors.ready(keeper)) {
             face(keeper, facing);
         }
         // 头一回入座，或者原来那位没了、换新人坐店：背囊是空的，当天重新开张。
-        shops.put(id, new Shop(id, kind.id(), settlement, post, facing, Long.MIN_VALUE));
+        known.filter(shop -> !shop.merchant().equals(id)).ifPresent(shop -> shops.remove(shop.merchant()));
+        var wary = known.map(Shop::wary).orElse(Map.of());
+        shops.put(id, new Shop(id, kind.id(), settlement, post, facing, Long.MIN_VALUE, generation, Long.MIN_VALUE,
+                wary));
         setDirty();
         open(level, keeper, kind);
         return Optional.of(keeper);

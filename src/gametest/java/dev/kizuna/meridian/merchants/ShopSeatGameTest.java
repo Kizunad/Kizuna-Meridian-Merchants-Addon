@@ -419,4 +419,58 @@ public final class ShopSeatGameTest {
             test.succeed();
         });
     }
+    /**
+     * 用户 12-18：掌柜能打死。死了店当天关门、3 天后来新掌柜（新身份、新名字、群演池里的一张脸，不穿原掌柜那张）；
+     * 货和钱都不掉；同聚落别的掌柜对凶手冷一档，3 天后恢复。
+     */
+    @GameTest(maxTicks = 100)
+    public void slainKeeperClosesTheShopThenANewFaceComesAndNeighboursStayWary(GameTestHelper test) {
+        long clock = test.getLevel().getOverworldClockTime();
+        try (var f = new ShopFixture(test, ShopFixture.NEUTRAL, 0)) {
+            var level = f.level;
+            var shops = TownShops.get(level);
+            var post = test.absolutePos(new BlockPos(1, 1, 1));
+            var beside = test.absolutePos(new BlockPos(4, 1, 1));
+            level.setBlockAndUpdate(beside.below(), Blocks.STONE.defaultBlockState());
+            level.setBlockAndUpdate(beside, Blocks.AIR.defaultBlockState());
+            level.setBlockAndUpdate(beside.above(), Blocks.AIR.defaultBlockState());
+            var neighbourKind = MerchantKinds.get(ShopFixture.UPRIGHT).orElseThrow();
+            var neighbour = shops.seat(level, f.settlement, beside, 0, neighbourKind).orElseThrow();
+            var calm = ShopCounter.judge(f.player, neighbourKind, neighbour);
+            var first = f.keeper.getUUID();
+            var where = f.keeper.position();
+            f.keeper.invulnerableTime = 0;
+            f.keeper.hurtServer(level, level.damageSources().playerAttack(f.player), 10_000F);
+            test.assertTrue(!f.keeper.isAlive(), "掌柜挨了致命一下还活着");
+            var dropped = level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                    new net.minecraft.world.phys.AABB(where, where).inflate(4)).stream().map(item -> item.getItem()).toList();
+            test.assertTrue(dropped.isEmpty(), "掌柜死了掉了东西：" + dropped);
+            test.assertTrue(shops.seat(level, f.settlement, post, 0, f.kind).isEmpty(), "掌柜死了当天店还开着");
+            var chilled = ShopCounter.judge(f.player, neighbourKind, neighbour);
+            test.assertTrue(chilled.tone().ordinal() == calm.tone().ordinal() + 1
+                    && (!chilled.serves() || chilled.permille() > calm.permille()),
+                    "同聚落的掌柜没对凶手冷一档：" + calm + " → " + chilled);
+            test.setTime(clock + TownShops.VACANT - TownShops.DAY);
+            test.assertTrue(shops.seat(level, f.settlement, post, 0, f.kind).isEmpty(), "没满 3 天就来了新掌柜");
+            test.setTime(clock + TownShops.VACANT + 1);
+            var next = shops.seat(level, f.settlement, post, 0, f.kind).orElseThrow(() ->
+                    new AssertionError("满 3 天没来新掌柜"));
+            test.assertTrue(!next.getUUID().equals(first) && next.entityTags().contains(TownShops.SUCCESSOR),
+                    "来的不是新掌柜");
+            test.assertTrue(!f.kind.skin().equals(next.getAttached(StorySkins.SKIN)),
+                    "新掌柜穿了原掌柜的脸：" + next.getAttached(StorySkins.SKIN));
+            test.assertTrue("男".equals(StorySkins.sexOf(next.getAttached(StorySkins.SKIN))),
+                    "店里的话是「他」，新掌柜的脸对不上：" + next.getAttached(StorySkins.SKIN));
+            var name = next.getCustomName().getContents();
+            test.assertTrue(name instanceof net.minecraft.network.chat.contents.TranslatableContents t
+                    && t.getKey().equals(f.kind.key() + "successor.name"), "新掌柜没换名字：" + name);
+            var thawed = ShopCounter.judge(f.player, neighbourKind, neighbour);
+            test.assertTrue(thawed.tone() == calm.tone(), "过了 3 天同聚落的掌柜还冷着：" + thawed);
+            next.discard();
+            neighbour.discard();
+        } finally {
+            test.setTime(clock);
+        }
+        test.succeed();
+    }
 }
