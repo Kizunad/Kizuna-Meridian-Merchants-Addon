@@ -49,10 +49,14 @@ final class ShopFixture implements AutoCloseable {
     final String settlement;
 
     ShopFixture(GameTestHelper test, Identifier kindId, int morality) {
+        this(test, kindId, morality, test.absolutePos(new BlockPos(1, 1, 1)));
+    }
+
+    /** 柜台另放一处；那一处的区块要先载好。 */
+    ShopFixture(GameTestHelper test, Identifier kindId, int morality, BlockPos post) {
         this.test = test;
         level = test.getLevel();
         kind = MerchantKinds.get(kindId).orElseThrow(() -> new IllegalStateException("测试商人没登记 " + kindId));
-        var post = test.absolutePos(new BlockPos(1, 1, 1));
         level.setBlockAndUpdate(post.below(), Blocks.STONE.defaultBlockState());
         level.setBlockAndUpdate(post, Blocks.AIR.defaultBlockState());
         level.setBlockAndUpdate(post.above(), Blocks.AIR.defaultBlockState());
@@ -69,7 +73,7 @@ final class ShopFixture implements AutoCloseable {
                 Identifier.parse("kizuna_players_animation:stop")));
         TestPlayers.logIn(player, connection);
         player.getInventory().clearContent();
-        var spot = test.absolutePos(new BlockPos(2, 1, 1));
+        var spot = post.east();
         level.setBlockAndUpdate(spot.below(), Blocks.STONE.defaultBlockState());
         player.setPos(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5);
     }

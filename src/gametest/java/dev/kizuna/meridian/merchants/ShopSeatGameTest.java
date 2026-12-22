@@ -119,21 +119,33 @@ public final class ShopSeatGameTest {
     }
 
     /**
-     * 玩家全程盯着柜台 1200 刻、四下又没载区块找不到暗处走来：掌柜一直不出现，绝不当面站上去（orch 12-16 20:14）；
-     * 背过身那一刻才站好（或从背后的暗处走来）。
+     * 玩家全程盯着柜台 1200 刻：掌柜绝不当面站上去（orch 12-16 20:14），要么从背后的暗处走来，要么等背过身那一刻才站好。
+     * 场子放在远处自己载的一小片平地上，柜台就在地面。原先放在测试格位里，站位悬在离地 7 格的石头上、没有路：同批
+     * {@link #keeperWalksInWhenTheCounterIsWatched} 把四周区块载进来以后，掌柜找得到远处走来，却卡在站位正下方，
+     * 走满 1200 刻才放弃，这条就超时（12-16、12-17、12-22 偶发红）。
      */
     @GameTest(maxTicks = STARE + 1200)
     public void keeperNeverPopsUpWhileTheCounterIsStaredAt(GameTestHelper test) {
-        var shop = new ShopFixture(test, ShopFixture.NEUTRAL, 0);
         var level = test.getLevel();
-        var post = shop.keeper.blockPosition();
-        shop.keeper.discard();
+        var column = test.absolutePos(BlockPos.ZERO).offset(APART, 0, APART);
+        var forced = forceAround(level, column);
+        var post = level.getHeightmapPos(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column);
+        var opened = new ShopFixture[1];
         var front = post.east(4);
         level.setBlockAndUpdate(front.below(), Blocks.STONE.defaultBlockState());
         var problems = new java.util.ArrayList<String>();
         var first = new boolean[1];
-        long start = level.getGameTime();
+        var started = new long[1];
         test.succeedWhen(() -> {
+            if (opened[0] == null) {
+                // 刚强制的区块过几刻实体才跑起来，在那以前掌柜坐不下。
+                test.assertTrue(level.isPositionEntityTicking(post), "远处的场子还没载好：" + post.toShortString());
+                opened[0] = new ShopFixture(test, ShopFixture.NEUTRAL, 0, post);
+                opened[0].keeper.discard();
+                started[0] = level.getGameTime();
+            }
+            var shop = opened[0];
+            long start = started[0];
             boolean staring = level.getGameTime() - start < STARE;
             var counter = net.minecraft.world.phys.Vec3.atCenterOf(post);
             var eye = net.minecraft.world.phys.Vec3.atBottomCenterOf(front).add(0, shop.player.getEyeHeight(), 0);
@@ -161,11 +173,14 @@ public final class ShopSeatGameTest {
                             + dev.kizuna.meridian.humanoid.fabric.HumanoidApproaches.phase(
                                     TownShops.merchantId(shop.settlement, shop.kind.id())) + "，" + where(shop));
             keeper.get().discard();
+            release(level, forced);
             shop.close();
         });
     }
 
     private static final int STARE = 1200;
+    /** 离测试格位这么远，不和同批别的用例的场子碰上。 */
+    private static final int APART = 4096;
 
     /** 把客人摆到 {@code feet}、看向 {@code target}。 */
     private static void stand(ShopFixture shop, BlockPos feet, net.minecraft.world.phys.Vec3 target) {
