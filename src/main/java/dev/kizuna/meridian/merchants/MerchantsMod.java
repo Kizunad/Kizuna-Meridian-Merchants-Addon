@@ -50,6 +50,7 @@ public final class MerchantsMod implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        PawnTicket.register();
         ServerLifecycleEvents.SERVER_STARTED.register(MerchantKinds::load);
         ServerLifecycleEvents.END_DATA_PACK_RELOAD.register((server, resources, success) -> {
             if (success) {
@@ -89,7 +90,7 @@ public final class MerchantsMod implements ModInitializer {
                 new HumanoidReactions.Profile(HumanoidReactions.Kind.PLEAD_THEN_FLEE, null, TownShops.BACK, 0, false));
         ServerLivingEntityEvents.ALLOW_DEATH.register((entity, source, amount) -> {
             // 货在店里、钱在钱匣里，都不跟着人掉（用户 12-18：防刷钱）。
-            if (entity instanceof Mob mob && mob.entityTags().contains(TownShops.KEEPER)) {
+            if (entity instanceof Mob mob && (mob.entityTags().contains(TownShops.KEEPER) || RoadStalls.is(mob))) {
                 strip(mob);
             }
             return true;

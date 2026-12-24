@@ -132,6 +132,7 @@ final class TownShops extends SavedData {
         long now = level.getOverworldClockTime();
         shops.put(shop.merchant(), new Shop(shop.merchant(), shop.kind(), shop.settlement(), shop.post(), shop.facing(),
                 Long.MIN_VALUE, shop.generation() + 1, now + VACANT, shop.wary()));
+        PawnLedger.get(level).extend(PawnLedger.shop(shop.settlement(), shop.kind()), VACANT, now);
         killer.ifPresent(player -> {
             for (var other : List.copyOf(shops.values())) {
                 if (other.settlement().equals(shop.settlement())) {
@@ -159,7 +160,7 @@ final class TownShops extends SavedData {
 
     /** 这个人是不是坐店商人，是哪一类。认实体标签，重载以后也认得。 */
     static Optional<MerchantKind> kind(Mob mob) {
-        if (!mob.entityTags().contains(KEEPER)) {
+        if (!mob.entityTags().contains(KEEPER) && !RoadStalls.is(mob)) {
             return Optional.empty();
         }
         return mob.entityTags().stream().filter(tag -> tag.startsWith(KIND_TAG)).findFirst()

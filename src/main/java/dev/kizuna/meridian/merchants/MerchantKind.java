@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.regex.Pattern;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -42,9 +43,12 @@ import net.minecraft.world.item.ItemStack;
  * @param calm      掌柜不打架时摆哪种平和站姿（PA-Mobs 公共平和待机池里的姿态名，如 {@code hands_behind}），每位掌柜各一种
  * @param wares     货单
  * @param buys      收什么
+ * @param pawn      当铺的规矩；不是当铺的为空
  */
 public record MerchantKind(Identifier id, Leaning leaning, Identifier settlement, String house, int daily, int till,
-                           String skin, String calm, List<Ware> wares, List<Want> buys) {
+                           String skin, String calm, List<Ware> wares, List<Want> buys, Optional<Pawn> pawn) {
+    /** 登记里没写 {@code post} 的不坐店，落在这个哪儿都没有的聚落名下。 */
+    static final Identifier ROAD = Identifier.parse("meridian_merchants:road");
     /** 平和站姿名：PA-Mobs 按 {@code calm_<名>} 找剪辑，只用小写字母和下划线。 */
     private static final Pattern CALM_NAME = Pattern.compile("[a-z_]+");
 
@@ -86,6 +90,26 @@ public record MerchantKind(Identifier id, Leaning leaning, Identifier settlement
         }
     }
 
+    /**
+     * 当铺的规矩。
+     *
+     * @param days 当期几日，过了归铺子
+     * @param interest 利钱，占当价的百分之几
+     * @param takes 收当哪些东西、每件足色的底价；排在前头的先认
+     */
+    public record Pawn(int days, int interest, List<Want> takes) {
+        public Pawn {
+            takes = List.copyOf(takes);
+            if (days <= 0 || interest < 0 || takes.isEmpty()) {
+                throw new IllegalArgumentException("当铺的当期、利钱或收当的东西不对");
+            }
+        }
+
+        Optional<Want> want(ItemStack stack) {
+            return takes.stream().filter(take -> take.wants(stack)).findFirst();
+        }
+    }
+
     /** 货的来处：一个物品标签、一件写全组件的物品，或者一种炼药成品。 */
     public sealed interface Source permits Tagged, Exact, Brewed {
         List<ItemStack> stacks();
@@ -119,9 +143,13 @@ public record MerchantKind(Identifier id, Leaning leaning, Identifier settlement
     static MerchantKind parse(Identifier id, JsonObject json, HolderLookup.Provider registries) {
         var leaning = Leaning.of(GsonHelper.getAsString(json, "leaning"))
                 .orElseThrow(() -> new IllegalArgumentException("商人 " + id + " 的品性写错了"));
-        var post = GsonHelper.getAsJsonObject(json, "post");
-        var settlement = Identifier.parse(GsonHelper.getAsString(post, "settlement"));
-        var house = GsonHelper.getAsString(post, "house");
+        var settlement = ROAD;
+        String house = "";
+        if (json.has("post")) {
+            var post = GsonHelper.getAsJsonObject(json, "post");
+            settlement = Identifier.parse(GsonHelper.getAsString(post, "settlement"));
+            house = GsonHelper.getAsString(post, "house");
+        }
         int daily = GsonHelper.getAsInt(json, "daily");
         int till = GsonHelper.getAsInt(json, "till");
         var skin = GsonHelper.getAsString(json, "skin");
@@ -130,12 +158,22 @@ public record MerchantKind(Identifier id, Leaning leaning, Identifier settlement
         for (JsonElement element : GsonHelper.getAsJsonArray(json, "wares")) {
             wares.add(ware(GsonHelper.convertToJsonObject(element, "ware"), registries));
         }
-        var buys = new ArrayList<Want>();
-        for (JsonElement element : GsonHelper.getAsJsonArray(json, "buys", new JsonArray())) {
-            var want = GsonHelper.convertToJsonObject(element, "buy");
-            buys.add(new Want(tag(GsonHelper.getAsString(want, "tag")), GsonHelper.getAsInt(want, "price")));
+        Optional<Pawn> pawn = Optional.empty();
+        if (json.has("pawn")) {
+            var rules = GsonHelper.getAsJsonObject(json, "pawn");
+            pawn = Optional.of(new Pawn(GsonHelper.getAsInt(rules, "days"), GsonHelper.getAsInt(rules, "interest"),
+                    wants(rules, "takes")));
         }
-        return new MerchantKind(id, leaning, settlement, house, daily, till, skin, calm, wares, buys);
+        return new MerchantKind(id, leaning, settlement, house, daily, till, skin, calm, wares, wants(json, "buys"), pawn);
+    }
+
+    private static List<Want> wants(JsonObject json, String key) {
+        var wants = new ArrayList<Want>();
+        for (JsonElement element : GsonHelper.getAsJsonArray(json, key, new JsonArray())) {
+            var want = GsonHelper.convertToJsonObject(element, key);
+            wants.add(new Want(tag(GsonHelper.getAsString(want, "tag")), GsonHelper.getAsInt(want, "price")));
+        }
+        return wants;
     }
 
     private static Ware ware(JsonObject json, HolderLookup.Provider registries) {

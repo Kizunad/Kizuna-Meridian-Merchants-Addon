@@ -1,0 +1,18 @@
+{
+  "leaning": "crooked",
+  "post": {"settlement": "meridian_merchants_gametest:nowhere", "house": "counter"},
+  "daily": 1,
+  "till": 640,
+  "skin": "bookshop_master",
+  "calm": "sleeves",
+  "wares": [
+    {"stack": {"id": "minecraft:bread"}, "price": 100, "count": 3}
+  ],
+  "pawn": {
+    "days": 7,
+    "interest": 20,
+    "takes": [
+      {"tag": "minecraft:swords", "price": 200}
+    ]
+  }
+}

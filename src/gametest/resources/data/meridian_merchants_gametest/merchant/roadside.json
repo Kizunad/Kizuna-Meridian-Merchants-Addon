@@ -1,0 +1,10 @@
+{
+  "leaning": "neutral",
+  "daily": 1,
+  "till": 64,
+  "skin": "traveling_merchant",
+  "calm": "sleeves",
+  "wares": [
+    {"stack": {"id": "minecraft:bread"}, "price": 100, "count": 3}
+  ]
+}

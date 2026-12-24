@@ -4,12 +4,17 @@ import dev.kizuna.meridian.currency.CurrencyMod;
 import dev.kizuna.meridian.currency.CurrencyService;
 import dev.kizuna.meridian.currency.Price;
 import dev.kizuna.meridian.currency.TradeRejected;
+import dev.kizuna.meridian.inventory.MobInventories;
+import dev.kizuna.meridian.inventory.MobInventory;
 import dev.kizuna.meridian.story.fabric.MerchantStandings;
 import dev.kizuna.meridian.story.server.MerchantStanding;
 import dev.kizuna.meridian.story.server.MerchantStanding.Reputation;
 import dev.kizuna.meridian.story.server.MerchantStanding.Verdict;
+import dev.kizuna.meridian.story.server.WuxiaRules.Band;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -28,8 +33,11 @@ import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.protocol.common.ServerboundCustomClickActionPacket;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.AABB;
 
 /**
@@ -53,6 +61,13 @@ final class ShopCounter {
     static final int SELL = 5;
     static final int HAND = 6;
     static final int LEAVE = 7;
+    static final int PAWN = 8;
+    static final int PLEDGE = 9;
+    static final int REDEEM = 10;
+    static final int RECLAIM = 11;
+    /** 不做你生意的当铺也认账：只剩赎当这几样能点。 */
+    private static final Set<Integer> HONOURED = Set.of(REDEEM, RECLAIM, LEAVE);
+    private static final String PAWNING = MerchantsMod.KEY + "pawn.";
     /** 走近到这么近就招呼；走开这么远就算离开柜台。 */
     static final double GREET = 3;
     private static final double WANDER = 8;
@@ -63,8 +78,10 @@ final class ShopCounter {
     private static final AtomicLong STEPS = new AtomicLong(1);
     private static final String ECHO = MerchantsMod.KEY + "echo";
     private static final String EXPIRED = MerchantsMod.KEY + "expired";
-    private static final Map<Integer, String> LABELS = Map.of(LOOK, "look", NEXT, "next", ASK, "ask", PAY, "pay",
-            SELL, "sell", HAND, "hand", LEAVE, "leave");
+    private static final Map<Integer, String> LABELS = Map.ofEntries(Map.entry(LOOK, "look"),
+            Map.entry(NEXT, "next"), Map.entry(ASK, "ask"), Map.entry(PAY, "pay"), Map.entry(SELL, "sell"),
+            Map.entry(HAND, "hand"), Map.entry(LEAVE, "leave"), Map.entry(PAWN, "pawn"), Map.entry(PLEDGE, "pledge"),
+            Map.entry(REDEEM, "redeem"), Map.entry(RECLAIM, "reclaim"));
 
     /** 读玩家品德的地方：正式运行读剧情的公开入口；GameTest 换成指定的值，不必先走一遍出身和剧情。 */
     static ToIntFunction<ServerPlayer> morality = MerchantStandings::morality;
@@ -101,12 +118,19 @@ final class ShopCounter {
         long price;
         ShopGoods.Offer offer;
         long bid;
+        /** 正谈着当的那一件和当价。 */
+        ItemStack pledge = ItemStack.EMPTY;
+        long loan;
+        Claim claim;
 
         Talk(UUID keeper, MerchantKind kind) {
             this.keeper = keeper;
             this.kind = kind;
         }
     }
+
+    /** 正要赎的那一笔；ticketed 是凭票，不凭票的是掌柜认得这张脸。 */
+    private record Claim(PawnLedger.Pledge pledge, boolean ticketed, long cost) { }
 
     private final Map<UUID, Talk> talks = new HashMap<>();
     private final Map<UUID, Set<String>> greeted = new HashMap<>();
@@ -184,16 +208,41 @@ final class ShopCounter {
         var verdict = judge(player, kind.get(), keeper);
         say(player, kind.get(), "greet." + verdict.band().key);
         talks.remove(player.getUUID());
+        var talk = new Talk(keeper.getUUID(), kind.get());
+        boolean owed = claim(player, talk, keeper, verdict).isPresent();
         if (!verdict.serves()) {
+            if (owed) {
+                talks.put(player.getUUID(), talk);
+                pawnSay(player, "honour");
+                offer(player, talk, REDEEM, LEAVE);
+            }
             return;
         }
-        var talk = new Talk(keeper.getUUID(), kind.get());
         talks.put(player.getUUID(), talk);
-        if (kind.get().buys().isEmpty()) {
-            offer(player, talk, LOOK, LEAVE);
-        } else {
-            offer(player, talk, LOOK, SELL, LEAVE);
+        var actions = new ArrayList<Integer>(List.of(LOOK));
+        if (!kind.get().buys().isEmpty()) {
+            actions.add(SELL);
         }
+        if (pawnshop(level, talk, keeper).isPresent()) {
+            actions.add(PAWN);
+        }
+        // 手里有这家的票（哪怕过了期）就能拿出来问。
+        if (owed || ticket(player, talk, keeper) != null) {
+            actions.add(REDEEM);
+        }
+        actions.add(LEAVE);
+        offer(player, talk, actions.stream().mapToInt(Integer::intValue).toArray());
+    }
+
+    /** 这名玩家是不是正和他谈着。 */
+    boolean talking(ServerPlayer player, Mob keeper) {
+        var talk = talks.get(player.getUUID());
+        return talk != null && talk.keeper.equals(keeper.getUUID()) && keeper(player, talk) != null;
+    }
+
+    /** 掌柜先走了：旧按钮作废。 */
+    void leave(ServerPlayer player) {
+        talks.remove(player.getUUID());
     }
 
     // ---------- 点选 ----------
@@ -223,7 +272,7 @@ final class ShopCounter {
         }
         // 两次点选之间品德可能变了（刚做了一件事），每一步都重新看一眼。
         var verdict = judge(player, talk.kind, keeper);
-        if (!verdict.serves()) {
+        if (!verdict.serves() && !HONOURED.contains(choice.option())) {
             talks.remove(player.getUUID());
             say(player, talk.kind, "greet." + verdict.band().key);
             return Optional.empty();
@@ -235,6 +284,10 @@ final class ShopCounter {
             case PAY -> pay(player, talk, keeper);
             case SELL -> appraise(player, talk, keeper, verdict);
             case HAND -> hand(player, talk, keeper);
+            case PAWN -> value(player, talk, keeper, verdict);
+            case PLEDGE -> pledge(player, talk, keeper);
+            case REDEEM -> redeem(player, talk, keeper, verdict);
+            case RECLAIM -> reclaim(player, talk, keeper, verdict);
             case LEAVE -> {
                 talks.remove(player.getUUID());
                 say(player, talk.kind, "leave");
@@ -373,6 +426,214 @@ final class ShopCounter {
         }
     }
 
+    // ---------- 当和赎 ----------
+
+    /** 这位掌柜开的是当铺，就是账上的哪一家；路上摆摊的没有铺子，不收当。 */
+    private static Optional<String> pawnshop(ServerLevel level, Talk talk, Mob keeper) {
+        return talk.kind.pawn().flatMap(rules -> TownShops.get(level).shop(keeper.getUUID()))
+                .map(shop -> PawnLedger.shop(shop.settlement(), shop.kind()));
+    }
+
+    /** 看手里拿着的那一件，开个当价。 */
+    private void value(ServerPlayer player, Talk talk, Mob keeper, Verdict verdict) {
+        talk.pledge = ItemStack.EMPTY;
+        var held = player.getMainHandItem();
+        var want = talk.kind.pawn().flatMap(rules -> rules.want(held));
+        if (want.isEmpty()) {
+            pawnSay(player, held.isEmpty() ? "empty_hand" : "unwanted");
+            offer(player, talk, PAWN, LOOK, LEAVE);
+            return;
+        }
+        long loan = verdict.bid(PawnRules.worth(want.get().price(), held.getDamageValue(), held.getMaxDamage()));
+        if (ShopGoods.cash(keeper) < loan) {
+            say(player, talk.kind, "poor");
+            offer(player, talk, LOOK, LEAVE);
+            return;
+        }
+        talk.pledge = held.copyWithCount(1);
+        talk.loan = loan;
+        pawnSay(player, "appraise", talk.pledge.getHoverName());
+        var rules = talk.kind.pawn().orElseThrow();
+        line(player, "terms", money(loan), rules.days(), money(PawnRules.cost(loan, rules.interest(), true /* ticketed */)));
+        offer(player, talk, PLEDGE, PAWN, LEAVE);
+    }
+
+    /** 当下：钱从钱匣到玩家，原物记进账里，票交到玩家手上。 */
+    private void pledge(ServerPlayer player, Talk talk, Mob keeper) {
+        var level = player.level();
+        var shop = pawnshop(level, talk, keeper);
+        var goods = talk.pledge;
+        talk.pledge = ItemStack.EMPTY;
+        if (shop.isEmpty() || goods.isEmpty()) {
+            pawnSay(player, "empty_hand");
+            offer(player, talk, PAWN, LEAVE);
+            return;
+        }
+        var money = CurrencyService.get(level.getServer());
+        try {
+            var quote = money.quote(money.merchant(keeper), money.player(player), copper(talk.loan), goods);
+            money.settle(operation(player, talk, keeper, "pawn"), quote);
+        } catch (TradeRejected rejected) {
+            say(player, talk.kind, refusal(rejected, "poor", TradeRejected.Full.PAYER));
+            offer(player, talk, LOOK, LEAVE);
+            return;
+        }
+        // 结算把东西放进了掌柜背囊；背囊每天清空、死了也清，挪进账里才存得住。
+        withdraw(keeper, goods);
+        var rules = talk.kind.pawn().orElseThrow();
+        var pledge = PawnLedger.get(level).take(shop.get(), player.getUUID(), goods, talk.loan,
+                level.getOverworldClockTime() + rules.days() * TownShops.DAY);
+        player.getInventory().placeItemBackInInventory(PawnTicket.write(pledge, rules.days(),
+                money(PawnRules.cost(talk.loan, rules.interest(), true /* ticketed */))));
+        pawnSay(player, "pledged", goods.getHoverName());
+        offer(player, talk, PAWN, LOOK, LEAVE);
+    }
+
+    /** 身上这家开的票：手里拿着的先看；没有为空。 */
+    private static PawnTicket ticket(ServerPlayer player, Talk talk, Mob keeper) {
+        var shop = pawnshop(player.level(), talk, keeper);
+        return tickets(player).stream().filter(ticket -> shop.filter(ticket.shop()::equals).isPresent())
+                .findFirst().orElse(null);
+    }
+
+    private static List<PawnTicket> tickets(ServerPlayer player) {
+        var found = new ArrayList<PawnTicket>();
+        var held = player.getMainHandItem().get(PawnTicket.TYPE);
+        if (held != null) {
+            found.add(held);
+        }
+        for (int slot = 0; slot < Inventory.INVENTORY_SIZE; slot++) {
+            var ticket = player.getInventory().getItem(slot).get(PawnTicket.TYPE);
+            if (ticket != null && !found.contains(ticket)) {
+                found.add(ticket);
+            }
+        }
+        return found;
+    }
+
+    /** 能赎哪一笔：有票的先认票；没有票，品德好的熟客赎自己当的，先到期的在前。 */
+    private static Optional<Claim> claim(ServerPlayer player, Talk talk, Mob keeper, Verdict verdict) {
+        var level = player.level();
+        var shop = pawnshop(level, talk, keeper);
+        if (shop.isEmpty()) {
+            return Optional.empty();
+        }
+        var ledger = PawnLedger.get(level);
+        long now = level.getOverworldClockTime();
+        int interest = talk.kind.pawn().orElseThrow().interest();
+        for (var ticket : tickets(player)) {
+            var pledge = ledger.find(ticket.id(), now).filter(found -> found.shop().equals(shop.get()));
+            if (pledge.isPresent()) {
+                return Optional.of(new Claim(pledge.get(), true /* ticketed */,
+                        PawnRules.cost(pledge.get().loan(), interest, true /* ticketed */)));
+            }
+        }
+        boolean goodName = verdict.band() == Band.CHIVALROUS || verdict.band() == Band.UPRIGHT;
+        if (!PawnRules.regular(goodName, ledger.visits(shop.get(), player.getUUID()))) {
+            return Optional.empty();
+        }
+        return ledger.owned(shop.get(), player.getUUID(), now).stream().findFirst()
+                .map(pledge -> new Claim(pledge, false /* ticketed */,
+                        PawnRules.cost(pledge.loan(), interest, false /* ticketed */)));
+    }
+
+    private void redeem(ServerPlayer player, Talk talk, Mob keeper, Verdict verdict) {
+        talk.claim = claim(player, talk, keeper, verdict).orElse(null);
+        if (talk.claim == null) {
+            pawnSay(player, "expired");
+            offerAfterClaim(player, talk, verdict);
+            return;
+        }
+        pawnSay(player, talk.claim.ticketed() ? "ticket" : "face", talk.claim.pledge().goods().getHoverName());
+        long left = talk.claim.pledge().due() - player.level().getOverworldClockTime();
+        line(player, "redeem", money(talk.claim.cost()), Math.ceilDiv(left, TownShops.DAY));
+        offer(player, talk, RECLAIM, LEAVE);
+    }
+
+    private void reclaim(ServerPlayer player, Talk talk, Mob keeper, Verdict verdict) {
+        var claim = talk.claim;
+        talk.claim = null;
+        // 报价到点下之间票可能丢了、当期可能过了：照此刻再认一遍，不是同一笔就重新报。
+        if (claim == null || !claim(player, talk, keeper, verdict).filter(claim::equals).isPresent()) {
+            redeem(player, talk, keeper, verdict);
+            return;
+        }
+        var goods = claim.pledge().goods();
+        var money = CurrencyService.get(player.level().getServer());
+        // 结算从掌柜背囊里交货：先从账里拿出来放进去，没成交再收回来。
+        if (MobInventories.open(keeper).insert(goods.copy()) == 0) {
+            say(player, talk.kind, "full");
+            offerAfterClaim(player, talk, verdict);
+            return;
+        }
+        try {
+            var quote = money.quote(money.player(player), money.merchant(keeper), copper(claim.cost()), goods);
+            money.settle(operation(player, talk, keeper, "redeem"), quote);
+        } catch (TradeRejected rejected) {
+            withdraw(keeper, goods);
+            if (rejected.reason() == TradeRejected.Reason.FUNDS) {
+                pawnSay(player, "short");
+            } else {
+                say(player, talk.kind, refusal(rejected, "broke", TradeRejected.Full.PAYEE));
+            }
+            offer(player, talk, REDEEM, LEAVE);
+            return;
+        }
+        PawnLedger.get(player.level()).close(claim.pledge().id());
+        tear(player, claim.pledge().id());
+        pawnSay(player, "redeemed", goods.getHoverName());
+        offerAfterClaim(player, talk, verdict);
+    }
+
+    private void offerAfterClaim(ServerPlayer player, Talk talk, Verdict verdict) {
+        if (verdict.serves()) {
+            offer(player, talk, PAWN, LOOK, LEAVE);
+        } else {
+            offer(player, talk, LEAVE);
+        }
+    }
+
+    /** 赎完了收回票。 */
+    private static void tear(ServerPlayer player, UUID pledge) {
+        for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
+            var ticket = player.getInventory().getItem(slot).get(PawnTicket.TYPE);
+            if (ticket != null && ticket.id().equals(pledge)) {
+                player.getInventory().setItem(slot, ItemStack.EMPTY);
+            }
+        }
+    }
+
+    /** 从掌柜背囊里拿走和 goods 一样的一件。 */
+    private static void withdraw(Mob keeper, ItemStack goods) {
+        var pack = MobInventories.open(keeper);
+        for (int slot = 0; slot < MobInventory.SIZE; slot++) {
+            if (ItemStack.isSameItemSameComponents(pack.peek(slot), goods)) {
+                pack.extract(slot, 1);
+                return;
+            }
+        }
+        throw new IllegalStateException("掌柜背囊里没有刚过手的东西：" + goods);
+    }
+
+    private static UUID operation(ServerPlayer player, Talk talk, Mob keeper, String act) {
+        var branch = Identifier.fromNamespaceAndPath(MerchantsMod.MOD_ID, act + "/" + TownShops.day(player.level()));
+        return CurrencyService.operationId(player.getUUID(), keeper.getUUID(), branch, (int) talk.step);
+    }
+
+    /** 当铺的话：开当铺的都用这一套，不必每家各写。 */
+    private static void pawnSay(ServerPlayer player, String suffix, Object... args) {
+        player.sendSystemMessage(Component.translatable(PAWNING + suffix, args)
+                .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
+    }
+
+    private static void line(ServerPlayer player, String suffix, Object... args) {
+        player.sendSystemMessage(Component.translatable(PAWNING + suffix, args).withStyle(ChatFormatting.DARK_GRAY));
+    }
+
+    private static Component money(long copper) {
+        return CurrencyMod.catalog().format(copper(copper));
+    }
+
     // ---------- 文字与按钮 ----------
 
     private static Mob keeper(ServerPlayer player, Talk talk) {
@@ -438,6 +699,18 @@ final class ShopCounter {
     long bid(UUID player) {
         var talk = talks.get(player);
         return talk == null || talk.offer == null ? 0 : talk.bid;
+    }
+
+    /** 眼下开出的当价；没在谈当为 0。 */
+    long loan(UUID player) {
+        var talk = talks.get(player);
+        return talk == null || talk.pledge.isEmpty() ? 0 : talk.loan;
+    }
+
+    /** 眼下要赎的那一笔要几文；没在谈赎为 0。 */
+    long cost(UUID player) {
+        var talk = talks.get(player);
+        return talk == null || talk.claim == null ? 0 : talk.claim.cost();
     }
 
     int lot(UUID player) {
