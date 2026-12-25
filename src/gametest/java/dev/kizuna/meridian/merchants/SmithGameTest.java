@@ -1,0 +1,207 @@
+package dev.kizuna.meridian.merchants;
+
+import static dev.kizuna.meridian.merchants.ShopFixture.copper;
+import static dev.kizuna.meridian.merchants.ShopFixture.item;
+
+import com.mojang.serialization.JsonOps;
+import dev.kizuna.meridian.human.fabric.HumanWhetstone;
+import dev.kizuna.meridian.human.server.HumanWhetstoneRules;
+import java.util.List;
+import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.level.block.Blocks;
+
+/** 铁匠磨刀：收钱、收兵器、走到砧前磨、当面交还；磨不动的回炉；挨打、走开、换掌柜都不丢兵器。 */
+public final class SmithGameTest {
+    private static final Identifier WHETTER = Identifier.parse("meridian_merchants_gametest:whetter");
+    private static final String SMITH = "merchant.meridian_merchants.smith.";
+    private static final int MONEY = 200;
+    private static final int WORN = 200;
+    private static final BlockPos POST = new BlockPos(2, 2, 2);
+    private static final BlockPos ANVIL = new BlockPos(6, 2, 5);
+
+    private static ShopFixture shop(GameTestHelper test) {
+        var level = test.getLevel();
+        for (var pos : BlockPos.betweenClosed(0, 1, 0, 7, 1, 7)) {
+            level.setBlockAndUpdate(test.absolutePos(pos), Blocks.STONE.defaultBlockState());
+        }
+        level.setBlockAndUpdate(test.absolutePos(ANVIL), Blocks.ANVIL.defaultBlockState());
+        return new ShopFixture(test, WHETTER, 0, test.absolutePos(POST));
+    }
+
+    private static ItemStack blade(ShopFixture f, int sharpened) {
+        var blade = new ItemStack(Items.IRON_SWORD);
+        blade.setDamageValue(WORN);
+        blade.enchant(f.level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.SHARPNESS), 3);
+        if (sharpened > 0) {
+            blade.set(HumanWhetstone.SHARPENED, sharpened);
+        }
+        return blade;
+    }
+
+    private static int worn() {
+        int count = 0;
+        while (!HumanWhetstoneRules.configured().exhausted(count)) {
+            count++;
+        }
+        return count;
+    }
+
+    private static void hold(ShopFixture f, ItemStack stack, int money) {
+        f.carry(stack, copper(money));
+        // 空手时铜钱会占第 0 格，换到末一格才真是空着手。
+        f.player.getInventory().setSelectedSlot(stack.isEmpty() ? 8 : 0);
+        f.greet();
+    }
+
+    private static Item cash() {
+        return item("meridian_currency:copper_cash");
+    }
+
+    private static String key(ShopFixture f) {
+        return PawnLedger.shop(f.settlement, f.kind.id());
+    }
+
+    private static List<SmithLedger.Job> jobs(ShopFixture f) {
+        return SmithLedger.get(f.level).owned(key(f), f.player.getUUID());
+    }
+
+    private static ItemStack sword(ShopFixture f) {
+        var bag = f.player.getInventory();
+        for (int slot = 0; slot < bag.getContainerSize(); slot++) {
+            if (bag.getItem(slot).is(Items.IRON_SWORD)) {
+                return bag.getItem(slot);
+            }
+        }
+        return ItemStack.EMPTY;
+    }
+
+    @GameTest(maxTicks = 700)
+    public void theSmithWorksAtTheAnvilAndHandsTheBladeBack(GameTestHelper test) {
+        var f = shop(test);
+        var expected = blade(f, 1);
+        expected.setDamageValue(WORN - 100);
+        hold(f, blade(f, 0), MONEY);
+        f.press(ShopCounter.WHET);
+        long fee = f.counter().fee(f.player.getUUID());
+        test.assertTrue(fee == 30, "工钱不对：" + fee);
+        test.assertTrue(f.carried(Items.IRON_SWORD) == 1, "还没谈妥就把剑收走了");
+        f.press(ShopCounter.ENTRUST);
+        test.assertTrue(f.carried(Items.IRON_SWORD) == 0 && f.carried(cash()) == MONEY - fee, "没收剑或没收钱");
+        var shown = f.keeper.getMainHandItem();
+        test.assertTrue(SmithBench.prop(shown) && !shown.is(Items.IRON_SWORD), "铁匠手里拿的是真剑，能被打落");
+        var anvil = test.absolutePos(ANVIL);
+        boolean[] seen = new boolean[1];
+        test.onEachTick(() -> {
+            if (MerchantsMod.BENCH.phase(f.keeper).filter(SmithBench.Phase.WORKING::equals).isPresent() && !seen[0]) {
+                seen[0] = true;
+                test.assertTrue(f.keeper.blockPosition().distManhattan(anvil) <= 1, "没走到砧前就开工，在 "
+                        + f.keeper.blockPosition() + "，砧在 " + anvil);
+                test.assertTrue(f.keeper.entityTags().contains(SmithBench.WHET_WORK), "干活没有打磨刀的标签");
+                f.greet();
+                test.assertTrue(f.keys().contains(SMITH + "busy"), "手上有活还接着谈买卖");
+            }
+        });
+        test.succeedWhen(() -> {
+            test.assertTrue(seen[0] && !MerchantsMod.BENCH.busy(f.keeper), "还没收工");
+            test.assertTrue(ItemStack.matches(sword(f), expected), "还回来的不对：" + sword(f));
+            test.assertTrue(jobs(f).isEmpty() && f.keeper.getMainHandItem().isEmpty(), "还完了账上、手里还有");
+            test.assertTrue(f.keeper.blockPosition().equals(test.absolutePos(POST)), "没回柜台，在 " + f.keeper.blockPosition());
+            test.assertTrue(f.keeper.entityTags().contains(TownShops.CALM_PREFIX + "arms_folded")
+                    && !f.keeper.entityTags().contains(SmithBench.AT_WORK), "收工没换回平日的站姿");
+            f.close();
+        });
+    }
+
+    @GameTest(maxTicks = 700)
+    public void aBladeTheStoneCannotHelpGoesBackInTheFire(GameTestHelper test) {
+        var f = shop(test);
+        var expected = blade(f, 0);
+        expected.setDamageValue(0);
+        hold(f, blade(f, worn()), MONEY);
+        f.press(ShopCounter.WHET);
+        test.assertTrue(f.counter().fee(f.player.getUUID()) == 120, "回炉的工钱不对");
+        f.press(ShopCounter.ENTRUST);
+        test.succeedWhen(() -> {
+            test.assertTrue(ItemStack.matches(sword(f), expected), "回炉还回来的不对：" + sword(f));
+            f.close();
+        });
+    }
+
+    @GameTest(maxTicks = 100)
+    public void whatHeWillNotTakeStaysInYourHand(GameTestHelper test) {
+        try (var f = shop(test)) {
+            var cases = List.of(ItemStack.EMPTY, new ItemStack(Items.DIRT), new ItemStack(Items.IRON_SWORD),
+                    new ItemStack(item("meridian_story:grave_sword")));
+            var lines = List.of("empty_hand", "unwanted", "keen", "declined");
+            for (int i = 0; i < cases.size(); i++) {
+                hold(f, cases.get(i), MONEY);
+                f.press(ShopCounter.WHET);
+                test.assertTrue(f.keys().contains(SMITH + lines.get(i)), "没说 " + lines.get(i));
+                test.assertTrue(f.counter().press(f.player, ShopCounter.ENTRUST).isPresent(), lines.get(i) + " 也让交");
+            }
+            // 钱不够：什么都不动。
+            hold(f, blade(f, 0), 10);
+            f.press(ShopCounter.WHET);
+            f.press(ShopCounter.ENTRUST);
+            test.assertTrue(f.keys().contains(f.kind.key() + "broke") && f.carried(Items.IRON_SWORD) == 1
+                    && f.carried(cash()) == 10 && jobs(f).isEmpty(), "钱不够却动了东西");
+            // 谈妥以后换了手里的东西：重新看，不收。
+            hold(f, blade(f, 0), MONEY);
+            f.press(ShopCounter.WHET);
+            f.player.getInventory().setItem(0, new ItemStack(Items.DIAMOND));
+            f.press(ShopCounter.ENTRUST);
+            test.assertTrue(f.carried(Items.DIAMOND) == 1 && f.carried(cash()) == MONEY && jobs(f).isEmpty(),
+                    "换了东西也收");
+        }
+        test.succeed();
+    }
+
+    @GameTest(maxTicks = 100)
+    public void aBlowMidWorkLosesNothing(GameTestHelper test) {
+        try (var f = shop(test)) {
+            hold(f, blade(f, 0), MONEY);
+            f.press(ShopCounter.WHET);
+            f.press(ShopCounter.ENTRUST);
+            f.keeper.hurtServer((ServerLevel) f.keeper.level(), f.level.damageSources().generic(), 1);
+            test.assertTrue(f.keeper.getMainHandItem().isEmpty() && !MerchantsMod.BENCH.busy(f.keeper), "挨了打还攥着剑");
+            test.assertTrue(jobs(f).size() == 1 && f.carried(Items.IRON_SWORD) == 0, "剑没在账上");
+            var ledger = SmithLedger.get(f.level);
+            test.assertTrue(ledger.ready(key(f), f.player.getUUID(), SmithLedger.now(f.level)).isEmpty(), "没磨完就能拿");
+            // 存一遍再读：账还在，兵器一样。
+            var saved = SmithLedger.CODEC.encodeStart(f.level.registryAccess().createSerializationContext(JsonOps.INSTANCE),
+                    ledger).getOrThrow();
+            var read = SmithLedger.CODEC.parse(f.level.registryAccess().createSerializationContext(JsonOps.INSTANCE),
+                    saved).getOrThrow().owned(key(f), f.player.getUUID());
+            test.assertTrue(read.size() == 1 && ItemStack.matches(read.getFirst().goods(), jobs(f).getFirst().goods()),
+                    "存档读回来不一样");
+            // 磨好以后换了掌柜：账认铺子不认人，搭话就还，不做他生意也还。
+            ledger.finish(jobs(f).getFirst().id(), SmithLedger.now(f.level));
+            TownShops.get(f.level).slain(f.level, f.keeper, java.util.Optional.empty());
+            test.assertTrue(MerchantsMod.BENCH.collect(f.player, f.keeper, key(f)) == 1
+                    && sword(f).getDamageValue() == WORN - 100 && jobs(f).isEmpty(), "换了掌柜不认账");
+        }
+        test.succeed();
+    }
+
+    @GameTest(maxTicks = 100)
+    public void aBladeLeftBehindIsReturnedAtTheNextVisit(GameTestHelper test) {
+        try (var f = shop(test)) {
+            var job = SmithLedger.get(f.level).take(key(f), f.player.getUUID(), blade(f, 1), false,
+                    SmithLedger.now(f.level));
+            f.carry(copper(MONEY));
+            f.greet();
+            test.assertTrue(f.carried(Items.IRON_SWORD) == 1 && jobs(f).isEmpty(), "再来没还 " + job.id());
+            test.assertTrue(f.keys().contains(SMITH + "whetted"), "还剑没说话");
+        }
+        test.succeed();
+    }
+}

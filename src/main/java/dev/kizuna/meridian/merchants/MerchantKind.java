@@ -44,9 +44,11 @@ import net.minecraft.world.item.ItemStack;
  * @param wares     货单
  * @param buys      收什么
  * @param pawn      当铺的规矩；不是当铺的为空
+ * @param smith     磨客人兵器的规矩；不磨的为空
  */
 public record MerchantKind(Identifier id, Leaning leaning, Identifier settlement, String house, int daily, int till,
-                           String skin, String calm, List<Ware> wares, List<Want> buys, Optional<Pawn> pawn) {
+                           String skin, String calm, List<Ware> wares, List<Want> buys, Optional<Pawn> pawn,
+                           Optional<SmithRules> smith) {
     /** 登记里没写 {@code post} 的不坐店，落在这个哪儿都没有的聚落名下。 */
     static final Identifier ROAD = Identifier.parse("meridian_merchants:road");
     /** 平和站姿名：PA-Mobs 按 {@code calm_<名>} 找剪辑，只用小写字母和下划线。 */
@@ -71,13 +73,18 @@ public record MerchantKind(Identifier id, Leaning leaning, Identifier settlement
         return "merchant." + id.getNamespace() + "." + id.getPath() + ".";
     }
 
-    /** 货单一项：一种货（或一个标签下的每种货），底价（文）和每天摆几件。 */
-    public record Ware(Source source, int price, int count) {
-        /** 这一项摊开成的各种货，每种一份原样（件数为每天摆的件数）。标签空着就没有。 */
+    /**
+     * 货单一项：一种货（或一个标签下的每种货），一份的底价（文）、每天摆几份、一份几件（短箭这类按包卖），
+     * 这一项一天最多摆几样（标签很大时免得把别的货挤没；没写就不限）。
+     */
+    public record Ware(Source source, int price, int count, int pack, int pick) {
+        static final int UNLIMITED = Integer.MAX_VALUE;
+
+        /** 这一项摊开成的各种货，每种一份原样（件数为每天摆的总件数）。标签空着就没有。 */
         List<ItemStack> expand() {
             var stacks = new ArrayList<ItemStack>();
             for (var stack : source.stacks()) {
-                stacks.add(stack.copyWithCount(Math.min(count, stack.getMaxStackSize())));
+                stacks.add(stack.copyWithCount(Math.min(count * pack, stack.getMaxStackSize())));
             }
             return stacks;
         }
@@ -164,7 +171,15 @@ public record MerchantKind(Identifier id, Leaning leaning, Identifier settlement
             pawn = Optional.of(new Pawn(GsonHelper.getAsInt(rules, "days"), GsonHelper.getAsInt(rules, "interest"),
                     wants(rules, "takes")));
         }
-        return new MerchantKind(id, leaning, settlement, house, daily, till, skin, calm, wares, wants(json, "buys"), pawn);
+        Optional<SmithRules> smith = Optional.empty();
+        if (json.has("smith")) {
+            var rules = GsonHelper.getAsJsonObject(json, "smith");
+            smith = Optional.of(new SmithRules(GsonHelper.getAsInt(rules, "whet_price"),
+                    GsonHelper.getAsInt(rules, "restore"), GsonHelper.getAsInt(rules, "whet_ticks"),
+                    GsonHelper.getAsInt(rules, "reforge_price"), GsonHelper.getAsInt(rules, "reforge_ticks")));
+        }
+        return new MerchantKind(id, leaning, settlement, house, daily, till, skin, calm, wares, wants(json, "buys"), pawn,
+                smith);
     }
 
     private static List<Want> wants(JsonObject json, String key) {
@@ -179,8 +194,10 @@ public record MerchantKind(Identifier id, Leaning leaning, Identifier settlement
     private static Ware ware(JsonObject json, HolderLookup.Provider registries) {
         int price = GsonHelper.getAsInt(json, "price");
         int count = GsonHelper.getAsInt(json, "count", 1);
-        if (price <= 0 || count <= 0) {
-            throw new IllegalArgumentException("货单的价钱和件数都要是正数：" + json);
+        int pack = GsonHelper.getAsInt(json, "pack", 1);
+        int pick = GsonHelper.getAsInt(json, "pick", Ware.UNLIMITED);
+        if (price <= 0 || count <= 0 || pack <= 0 || pick <= 0) {
+            throw new IllegalArgumentException("货单的价钱、份数、每份件数和每天样数都要是正数：" + json);
         }
         Source source;
         if (json.has("tag")) {
@@ -198,7 +215,7 @@ public record MerchantKind(Identifier id, Leaning leaning, Identifier settlement
             var stack = ItemStack.CODEC.parse(ops, GsonHelper.getAsJsonObject(json, "stack")).getOrThrow();
             source = new Exact(stack);
         }
-        return new Ware(source, price, count);
+        return new Ware(source, price, count, pack, pick);
     }
 
     private static TagKey<Item> tag(String id) {

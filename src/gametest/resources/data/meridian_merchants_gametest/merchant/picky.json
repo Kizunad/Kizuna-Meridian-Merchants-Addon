@@ -1,0 +1,12 @@
+{
+  "leaning": "neutral",
+  "daily": 4,
+  "till": 64,
+  "skin": "apothecary_keeper",
+  "calm": "hands_behind",
+  "wares": [
+    {"tag": "meridian_merchants_gametest:crowd", "price": 5, "pick": 2},
+    {"stack": {"id": "minecraft:bread"}, "price": 6},
+    {"stack": {"id": "minecraft:apple"}, "price": 7}
+  ]
+}

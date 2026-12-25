@@ -434,8 +434,39 @@ public final class ShopSeatGameTest {
             test.succeed();
         });
     }
+    /** 三家店接替的新掌柜各有一张自己的皮肤：登记了、贴图是 64×64、互不相同，也不是原掌柜或群演的脸。 */
+    @GameTest
+    public void everyShopHasItsOwnSuccessorFace(GameTestHelper test) throws java.io.IOException {
+        var seen = new java.util.HashSet<Integer>();
+        for (String shop : List.of("apothecary", "bookseller", "weaponsmith")) {
+            var kind = MerchantKinds.get(net.minecraft.resources.Identifier.fromNamespaceAndPath("meridian_merchants", shop))
+                    .orElseThrow();
+            String skin = Successors.skin(kind).orElseThrow(() -> new AssertionError(shop + " 的新掌柜没有皮肤"));
+            test.assertTrue(!StorySkins.CHARACTERS.contains(skin), shop + " 的新掌柜穿了剧情人物的脸：" + skin);
+            var texture = StorySkins.texture(skin);
+            try (var in = Successors.class.getResourceAsStream("/assets/" + texture.getNamespace() + "/" + texture.getPath())) {
+                test.assertTrue(in != null, shop + " 的新掌柜没有贴图 " + texture);
+                var image = javax.imageio.ImageIO.read(in);
+                test.assertTrue(image.getWidth() == 64 && image.getHeight() == 64, skin + " 不是 64×64");
+                test.assertTrue(seen.add(java.util.Arrays.hashCode(image.getRGB(0, 0, 64, 64, null, 0, 64))),
+                        skin + " 和别家的新掌柜是同一张图");
+            }
+            var keeper = test.spawn(net.minecraft.world.entity.EntityTypes.WANDERING_TRADER, 1, 1, 1);
+            keeper.addTag(TownShops.SUCCESSOR);
+            TownShops.dress(keeper, kind);
+            test.assertTrue(skin.equals(keeper.getAttached(StorySkins.SKIN)),
+                    shop + " 的新掌柜穿的是 " + keeper.getAttached(StorySkins.SKIN));
+            var old = test.spawn(net.minecraft.world.entity.EntityTypes.WANDERING_TRADER, 1, 1, 1);
+            old.addTag(TownShops.SUCCESSOR);
+            StorySkins.dress(old, "woodcutter");
+            TownShops.dress(old, kind);
+            test.assertTrue("woodcutter".equals(old.getAttached(StorySkins.SKIN)), "旧档里的新掌柜换了脸");
+        }
+        test.succeed();
+    }
+
     /**
-     * 用户 12-18：掌柜能打死。死了店当天关门、3 天后来新掌柜（新身份、新名字、群演池里的一张脸，不穿原掌柜那张）；
+     * 用户 12-18：掌柜能打死。死了店当天关门、3 天后来新掌柜（新身份、新名字，测试店没有自己的接替皮肤，穿群演池里的一张脸）；
      * 货和钱都不掉；同聚落别的掌柜对凶手冷一档，3 天后恢复。
      */
     @GameTest(maxTicks = 100)

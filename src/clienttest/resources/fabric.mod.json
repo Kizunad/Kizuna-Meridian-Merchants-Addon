@@ -5,7 +5,8 @@
   "environment": "client",
   "entrypoints": {
     "fabric-client-gametest": [
-      "dev.kizuna.meridian.merchants.TownShopsClientTest"
+      "dev.kizuna.meridian.merchants.TownShopsClientTest",
+      "dev.kizuna.meridian.merchants.WaresRecording"
     ]
   },
   "depends": {

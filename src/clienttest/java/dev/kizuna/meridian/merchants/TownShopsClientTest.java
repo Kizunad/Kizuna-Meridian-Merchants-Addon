@@ -35,7 +35,7 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class TownShopsClientTest implements FabricClientGameTest {
     private static final List<String> KEEPERS = List.of("apothecary", "weaponsmith", "bookseller");
-    private static final long SEED = 20261129L;
+    static final long SEED = 20261129L;
     private static final int SEARCH_CHUNKS = 160;
     private static final int REGISTER_TIMEOUT = 2400;
     private static final int LOCATE_HEIGHT = 160;
@@ -58,38 +58,15 @@ public final class TownShopsClientTest implements FabricClientGameTest {
 
     @Override
     public void runTest(ClientGameTestContext context) {
+        if (!WaresRecording.TAKE.isEmpty()) {
+            return;
+        }
         try (var world = context.worldBuilder().setUseConsistentSettings(false)
                 .adjustSettings(settings -> settings.setSeed(Long.toString(SEED))).create()) {
             world.getConnection().waitForChunksRender();
             var host = world.getServer();
-            host.runCommand("gamerule spawn_monsters false");
-            host.runCommand("time set noon");
-            host.runCommand("weather clear");
-            BlockPos start = host.computeOnServer(TownShopsClientTest::locatePost)
-                    .orElseThrow(() -> new AssertionError("出生点 " + SEARCH_CHUNKS + " 区块内没有饮马驿站"));
-            // 先飞到起点上空，让周围区块生成落地；登记在落地时写入。
-            host.runCommand("tp @a " + start.getX() + " " + LOCATE_HEIGHT + " " + start.getZ());
-            WildSettlement post = null;
-            for (int tick = 0; tick < REGISTER_TIMEOUT && post == null; tick++) {
-                post = host.computeOnServer(server -> WildSettlements.nearest(server.overworld(), start,
-                        WildSettlements.YINMA_POST)).orElse(null);
-                context.waitTick();
-            }
-            if (post == null) {
-                throw new AssertionError("饮马驿站在 " + start.toShortString() + " 定位到了，" + REGISTER_TIMEOUT + " 刻内没有登记");
-            }
-            var center = post.center();
-            host.runCommand("tp @a " + center.getX() + " " + (center.getY() + 1) + " " + center.getZ());
-            var found = post;
-            boolean seated = false;
-            for (int tick = 0; tick < SEAT_TIMEOUT && !seated; tick++) {
-                seated = host.computeOnServer(server -> keepers(server, found).size() == KEEPERS.size());
-                context.waitTick();
-            }
-            if (!seated) {
-                throw new AssertionError("三位掌柜没都坐下：" + host.computeOnServer(server -> keepers(server, found).size()));
-            }
-            StringBuilder report = new StringBuilder(post.id() + "\n");
+            var found = reach(context, world);
+            StringBuilder report = new StringBuilder(found.id() + "\n");
             for (var name : KEEPERS) {
                 stand(context, world, found, name);
             }
@@ -104,8 +81,41 @@ public final class TownShopsClientTest implements FabricClientGameTest {
         }
     }
 
+    /** 飞到最近的饮马驿站，等它落地登记、三位掌柜都坐进各自的屋；玩家停在驿站中央。 */
+    static WildSettlement reach(ClientGameTestContext context, TestSingleplayerContext world) {
+        var host = world.getServer();
+        host.runCommand("gamerule spawn_monsters false");
+        host.runCommand("time set noon");
+        host.runCommand("weather clear");
+        BlockPos start = host.computeOnServer(TownShopsClientTest::locatePost)
+                .orElseThrow(() -> new AssertionError("出生点 " + SEARCH_CHUNKS + " 区块内没有饮马驿站"));
+        // 先飞到起点上空，让周围区块生成落地；登记在落地时写入。
+        host.runCommand("tp @a " + start.getX() + " " + LOCATE_HEIGHT + " " + start.getZ());
+        WildSettlement post = null;
+        for (int tick = 0; tick < REGISTER_TIMEOUT && post == null; tick++) {
+            post = host.computeOnServer(server -> WildSettlements.nearest(server.overworld(), start,
+                    WildSettlements.YINMA_POST)).orElse(null);
+            context.waitTick();
+        }
+        if (post == null) {
+            throw new AssertionError("饮马驿站在 " + start.toShortString() + " 定位到了，" + REGISTER_TIMEOUT + " 刻内没有登记");
+        }
+        var center = post.center();
+        host.runCommand("tp @a " + center.getX() + " " + (center.getY() + 1) + " " + center.getZ());
+        var found = post;
+        boolean seated = false;
+        for (int tick = 0; tick < SEAT_TIMEOUT && !seated; tick++) {
+            seated = host.computeOnServer(server -> keepers(server, found).size() == KEEPERS.size());
+            context.waitTick();
+        }
+        if (!seated) {
+            throw new AssertionError("三位掌柜没都坐下：" + host.computeOnServer(server -> keepers(server, found).size()));
+        }
+        return found;
+    }
+
     /** 原版定位（和 /locate structure 同一套），返回最近一座饮马驿站起点区块的定位点。 */
-    private static Optional<BlockPos> locatePost(MinecraftServer server) {
+    static Optional<BlockPos> locatePost(MinecraftServer server) {
         var level = server.overworld();
         var structure = level.registryAccess().lookupOrThrow(Registries.STRUCTURE).get(WildSettlements.YINMA_POST)
                 .orElseThrow();
@@ -193,13 +203,13 @@ public final class TownShopsClientTest implements FabricClientGameTest {
         return best;
     }
 
-    private static List<Mob> keepers(MinecraftServer server, WildSettlement post) {
+    static List<Mob> keepers(MinecraftServer server, WildSettlement post) {
         var box = AABB.of(post.bounds()).inflate(2);
         return server.overworld().getEntitiesOfClass(Mob.class, box,
                 mob -> mob.entityTags().contains(TownShops.KEEPER));
     }
 
-    private static Mob keeper(MinecraftServer server, WildSettlement post, String name) {
+    static Mob keeper(MinecraftServer server, WildSettlement post, String name) {
         var id = Identifier.fromNamespaceAndPath(MerchantsMod.MOD_ID, name);
         Optional<Mob> found = keepers(server, post).stream()
                 .filter(mob -> TownShops.kind(mob).map(kind -> kind.id().equals(id)).orElse(false)).findFirst();

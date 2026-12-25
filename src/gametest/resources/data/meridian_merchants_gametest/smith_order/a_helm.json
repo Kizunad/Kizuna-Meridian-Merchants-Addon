@@ -1,0 +1,20 @@
+{
+  "smiths": [
+    "meridian_merchants_gametest:whetter"
+  ],
+  "result": {
+    "id": "minecraft:iron_helmet"
+  },
+  "materials": [
+    {
+      "item": "minecraft:iron_ingot",
+      "count": 70
+    },
+    {
+      "item": "minecraft:leather",
+      "count": 2
+    }
+  ],
+  "wage": 81,
+  "days": 2
+}

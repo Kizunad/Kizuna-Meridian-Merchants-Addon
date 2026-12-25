@@ -25,7 +25,10 @@
     "meridian_mob_inventory": "*",
     "meridian_wild_houses": "*",
     "meridian_brewing": "*",
-    "meridian_humanoid_host": "*"
+    "bs3d_gear": "*",
+    "meridian_humanoid_host": "*",
+    "meridian_human_host": "*",
+    "kizuna_players_animation_mobs": "*"
   },
   "mixins": ["meridian_merchants.mixins.json"],
   "entrypoints": {

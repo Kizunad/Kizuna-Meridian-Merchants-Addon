@@ -27,27 +27,45 @@ final class ShopGoods {
     /** 种子里拌进日子用的常数，让相邻两天的抽法差得开。 */
     private static final long DAY_SALT = 0x9E3779B97F4A7C15L;
 
+    /** 各项限样时另起一个种子，免得和整张货单的抽法同步。 */
+    private static final long ENTRY_SALT = 0xC2B2AE3D27D4EB4FL;
+
     private ShopGoods() { }
 
-    /** 今天摆出的一样货：在货单摊开后的序号、样子（件数是今天摆的件数）和底价。 */
-    record Lot(int index, ItemStack stack, int price) { }
+    /** 今天摆出的一样货：在货单摊开后的序号、样子（件数是今天摆的总件数）、一份的底价和一份几件。 */
+    record Lot(int index, ItemStack stack, int price, int pack) {
+        /** 客人买一份拿到手的。 */
+        ItemStack bundle() {
+            return stack.copyWithCount(pack);
+        }
+    }
 
-    /** 摆着的一样货此刻还剩几件（背囊里同样的东西有几件）。 */
+    /** 摆着的一样货此刻还剩几份（背囊里同样的东西够凑几份）。 */
     record Listed(Lot lot, int left) { }
 
-    /** 今天摆哪几样：货单摊开以后超过每日样数的，按商人和日子定的次序抽，抽中的按货单原顺序排。 */
+    /** 今天摆哪几样：写了 {@code pick} 的那一项先抽出那么多样；货单摊开以后超过每日样数的，按商人和日子定的次序抽，抽中的按货单原顺序排。 */
     static List<Lot> today(MerchantKind kind, UUID merchant, long day) {
+        long seed = merchant.getMostSignificantBits() ^ merchant.getLeastSignificantBits() ^ day * DAY_SALT;
         var all = new ArrayList<Lot>();
-        for (var ware : kind.wares()) {
+        // 序号照整张货单摊开来数，限了样数的那几项少摆几样，别的货序号不变。
+        int index = 0;
+        for (int entry = 0; entry < kind.wares().size(); entry++) {
+            var ware = kind.wares().get(entry);
+            var lots = new ArrayList<Lot>();
             for (var stack : ware.expand()) {
-                all.add(new Lot(all.size(), stack, ware.price()));
+                lots.add(new Lot(index++, stack, ware.price(), ware.pack()));
             }
+            if (lots.size() > ware.pick()) {
+                Collections.shuffle(lots, new Random(seed + (entry + 1) * ENTRY_SALT));
+                lots.subList(ware.pick(), lots.size()).clear();
+            }
+            all.addAll(lots);
         }
+        all.sort(Comparator.comparingInt(Lot::index));
         if (all.size() <= kind.daily()) {
             return all;
         }
         var shuffled = new ArrayList<>(all);
-        long seed = merchant.getMostSignificantBits() ^ merchant.getLeastSignificantBits() ^ day * DAY_SALT;
         Collections.shuffle(shuffled, new Random(seed));
         var picked = new ArrayList<>(shuffled.subList(0, kind.daily()));
         picked.sort(Comparator.comparingInt(Lot::index));
@@ -74,7 +92,7 @@ final class ShopGoods {
         }
     }
 
-    /** 今天摆的货和各剩几件。 */
+    /** 今天摆的货和各剩几份。 */
     static List<Listed> listed(Mob keeper, MerchantKind kind, long day) {
         var contents = MobInventories.open(keeper).snapshot();
         var listed = new ArrayList<Listed>();
@@ -85,7 +103,7 @@ final class ShopGoods {
                     left += stack.getCount();
                 }
             }
-            listed.add(new Listed(lot, Math.min(left, lot.stack().getCount())));
+            listed.add(new Listed(lot, Math.min(left, lot.stack().getCount()) / lot.pack()));
         }
         return listed;
     }

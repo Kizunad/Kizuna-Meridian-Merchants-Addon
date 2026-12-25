@@ -21,7 +21,8 @@ dependencies {
     minecraft libs.minecraft
     implementation libs.fabric.loader
     implementation libs.fabric.api
-    // 声望价码规则和公开入口在剧情；钱走铜钱银两；货放在商人随身背囊；坐店的人是生人来客；铺面在野外房屋的饮马驿站；成药由炼药造。
+    // 声望价码规则和公开入口在剧情；钱走铜钱银两；货放在商人随身背囊；坐店的人是生人来客；铺面在野外房屋的饮马驿站；成药由炼药造；
+    // 磨兵器的次数在生人的磨石那边，铁匠干活的动作由 PA-Mobs 播。
     // Kizuna 附属之间一律硬依赖，开发运行由完整装配装入同一批安装 JAR。
     compileOnly files(kizunaWorkspace.artifact('story', 'server', false),
             kizunaWorkspace.artifact('story', 'fabric', false),
@@ -30,6 +31,9 @@ dependencies {
             kizunaWorkspace.artifact('humanoid-threatening', 'server', false),
             kizunaWorkspace.artifact('humanoid-threatening', 'fabric', false),
             kizunaWorkspace.artifact('wild-houses', '', false),
+            kizunaWorkspace.artifact('human', 'server', false),
+            kizunaWorkspace.artifact('human', 'fabric', false),
+            kizunaWorkspace.artifact('players-animation-mobs', '', false),
             kizunaWorkspace.artifact('brewing', 'server', false),
             kizunaWorkspace.artifact('brewing', 'fabric', false))
     testImplementation libs.junit4
@@ -94,6 +98,8 @@ loom {
             runDir providers.gradleProperty('clienttestRunDir').getOrElse('build/clienttest')
             vmArg '-Dfabric.client.gametest'
             vmArg '-Dfabric.client.gametest.modid=meridian_merchants_clienttest'
+            // -PwaresTake=buy:<物品>,order:<登记名> 只录在铁匠那里买和定打；不给就照旧拍三家铺子。
+            vmArg "-Dmeridian.merchants.waresTake=${providers.gradleProperty('waresTake').getOrElse('')}"
             programArgs '--width', '1280', '--height', '720'
         }
     }

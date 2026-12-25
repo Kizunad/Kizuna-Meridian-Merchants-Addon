@@ -1,0 +1,12 @@
+{
+  "leaning": "neutral",
+  "post": {"settlement": "meridian_merchants_gametest:nowhere", "house": "counter"},
+  "daily": 1,
+  "till": 64,
+  "skin": "smith_keeper",
+  "calm": "arms_folded",
+  "smith": {"whet_price": 30, "restore": 40, "whet_ticks": 40, "reforge_price": 120, "reforge_ticks": 60},
+  "wares": [
+    {"stack": {"id": "minecraft:bread"}, "price": 100, "count": 3}
+  ]
+}

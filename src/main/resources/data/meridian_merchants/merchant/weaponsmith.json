@@ -1,7 +1,7 @@
 {
   "leaning": "neutral",
   "post": {"settlement": "meridian_wild_houses:yinma_post", "house": "smithy"},
-  "daily": 6,
+  "daily": 10,
   "till": 192,
   "skin": "smith_keeper",
   "calm": "arms_folded",
@@ -9,8 +9,22 @@
     {"tag": "meridian_merchants:wares/weapons/plain", "price": 40},
     {"tag": "meridian_merchants:wares/weapons/common", "price": 160},
     {"tag": "meridian_merchants:wares/weapons/fine", "price": 600},
+    {"tag": "meridian_merchants:wares/weapons/forged_light", "price": 700},
+    {"tag": "meridian_merchants:wares/weapons/forged", "price": 900},
     {"tag": "meridian_merchants:wares/weapons/superior", "price": 1800},
-    {"tag": "meridian_merchants:wares/weapons/manuals", "price": 800}
+    {"tag": "meridian_merchants:wares/weapons/manuals", "price": 800},
+    {"tag": "meridian_merchants:wares/weapons/shields", "price": 90},
+    {"tag": "meridian_merchants:wares/weapons/bolts", "price": 25, "count": 2, "pack": 12},
+    {"stack": {"id": "bs3d_gear:biao_mao"}, "price": 25, "count": 1},
+    {"stack": {"id": "bs3d_gear:biao_hao_kan"}, "price": 60, "count": 1},
+    {"stack": {"id": "bs3d_gear:biao_hu_wan"}, "price": 35, "count": 1},
+    {"stack": {"id": "bs3d_gear:biao_bang_tui"}, "price": 40, "count": 1},
+    {"stack": {"id": "bs3d_gear:pi_jia_kui"}, "price": 40, "count": 1},
+    {"stack": {"id": "bs3d_gear:pi_jia_shen"}, "price": 90, "count": 1},
+    {"stack": {"id": "bs3d_gear:pi_jia_bi"}, "price": 50, "count": 1},
+    {"stack": {"id": "bs3d_gear:pi_jia_tui"}, "price": 60, "count": 1},
+    {"stack": {"id": "bs3d_gear:tie_bi_jia"}, "price": 150, "count": 1},
+    {"stack": {"id": "bs3d_gear:feng_tie_ma_bu_chen"}, "price": 180, "count": 1}
   ],
   "buys": [
     {"tag": "meridian_merchants:buys/scrap_iron", "price": 2},

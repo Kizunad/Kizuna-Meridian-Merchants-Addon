@@ -59,9 +59,10 @@
 | `till` | 每天钱匣补到多少文（收货从这里付） |
 | `skin` | 掌柜穿哪张人物皮肤（剧情 `StorySkins` 的人物 ID），每位掌柜各一张 |
 | `calm` | 掌柜不打架时摆哪种平和站姿（PA-Mobs 平和待机池的姿态名：`hands_behind`、`akimbo`、`arms_folded`、`belt`、`sleeves`），每位掌柜各一种 |
-| `wares` | 货单。三种写法：`tag` 一个物品标签下每种货一样；`brew` 炼药成品（和自己熬的同一份物品数据）；`stack` 写全组件的原版物品。`price` 底价（文），`count` 每天摆几件（默认 1） |
+| `wares` | 货单。三种写法：`tag` 一个物品标签下每种货一样；`brew` 炼药成品（和自己熬的同一份物品数据）；`stack` 写全组件的原版物品。`price` 底价（文），`count` 每天摆几份（默认 1），`pack` 一份几件（默认 1，短箭这类按包卖），`pick` 这一项一天最多摆几样（不写就不限；标签里货多时用，免得把别的挤没） |
 | `buys` | 收什么：物品标签和每件底价 |
 | `pawn` | 当铺才写：`days` 当期几日，`interest` 利钱占当价的百分之几，`takes` 收当什么（写法同 `buys`，`price` 是足色的底价） |
+| `smith` | 肯替人磨兵器的铁匠才写：`whet_price` 磨一次的底价，`restore` 补回最大耐久的百分之几，`whet_ticks` 磨多久；`reforge_price`、`reforge_ticks` 是回炉的底价和时长 |
 
 台词键在 `merchant.<命名空间>.<名>.` 下：`name`、`greet.<品德段>`（`chivalrous`、`upright`、`neutral`、`crooked`、`ruthless`，五段都要写）、`show`、`quote.<话档>`、`sold`、`broke`、`gone`、`cannot`（客人放不下）、`full`（掌柜自己放不下）、`empty`、`leave`、`want.<话档>`、`nothing`、`poor`、`bought`。其余的话档只要写这类品性碰得到的那几档（GameTest 会核）。
 
@@ -77,6 +78,16 @@
 
 账存在 `meridian_merchants:pawns_v1`，记在「聚落 + 哪类铺子」名下。当铺的话共用一套，键在 `merchant.meridian_merchants.pawn.` 下。
 
+## 磨刀
+
+正式的铁匠眼下没写 `smith`，等铁匠干活的动作进来再开；规矩先由测试商人核着。登记里写了 `smith` 的掌柜多出「磨一磨」。看的是手里拿着的那件，谈妥工钱才收走。
+
+- 肯磨的写在标签 `meridian_merchants:smith/whets`，不敢动的写在 `smith/declines`（守墓人的旧剑）。
+- 磨一次算一次，和自己拿磨石磨共用生人那边的次数；次数满了只能回炉，回炉后耐久全满、次数从头算。
+- 铁匠拿着兵器走到柜台十二格内最近的铁砧前干活，磨好了客人在跟前就当面还，不在就回柜台等他来拿。没有铁砧就在柜台后头磨。手臂伤了、累了的铁匠慢些。
+- 交出去的兵器存在 `meridian_merchants:smith_jobs_v1`，记在铺子名下；铁匠手里那件只借外观。挨打、退档、换掌柜都不丢。
+- 动作由 PA-Mobs 播：手势 `smith_take`、`smith_sight`、`smith_hand_back`，活计 `smith_whet`、`smith_reforge`。
+
 ## 加货
 
 做物品的窗口把物品 ID 写进对应的标签，第二天就上架：
@@ -85,11 +96,17 @@
 |---|---|---|
 | `meridian_merchants:wares/apothecary/dressings` | 药铺 | 25 文 |
 | `meridian_merchants:wares/weapons/plain` / `common` / `fine` / `superior` | 兵器铺 | 40 / 160 / 600 / 1800 文 |
+| `meridian_merchants:wares/weapons/forged` / `forged_light` | 兵器铺：好兵器 / 弓和轻巧的 | 900 / 700 文 |
+| `meridian_merchants:wares/weapons/shields` / `bolts` | 兵器铺：藤牌一类 / 短箭，12 支一包 | 90 / 25 文 |
 | `meridian_merchants:wares/books/manuals` / `readable` / `medical` | 书肆 | 800 / 120 / 300 文 |
 | `meridian_merchants:buys/herbs` / `scrap_iron` / `old_weapons` / `old_books` | 收货 | 3 / 2 / 12 / 5 文 |
 
 交易池的完整货单见 `handoff/i5-c4-c8-work/town-merchants/TRADE-POOL.md`。
 
+## 定打
+
+铁匠接哪些定打由 `data/<命名空间>/smith_order/<名>.json` 登记：`smiths`（哪几位铁匠接）、`result`（成品）、`materials`（用料，`item` 和 `count`）、`wage`（工钱底价）、`deposit`（定钱百分之几，默认 50）、`days`（几日后取）。下定时收料、收定钱，给一张取货条子；到日子付尾款取货。单子记在铺子名下，不过期，换掌柜照认；条子丢了本人仍能取，条子给了别人别人也能取。别的仓要登记定打、下单、查单，用 `api/SmithOrders`。
+
 ## 验收
 
-GameTest（`src/gametest`）：五段品德在正、中、邪三类掌柜那里的报价和拒绝；买卖真扣钱、真给货；钱不够、没东西可卖；按游戏日补货、限量；同一天货价不变、存档编解码；旧按钮作废、点击包经 mixin 进来；掌柜入座站位和朝向；三类正式掌柜都坐饮马驿站、每档台词中英都有；当铺的当、赎、丢票、过期、换掌柜、存档；不坐店的商人照货单卖货。
+GameTest（`src/gametest`）：五段品德在正、中、邪三类掌柜那里的报价和拒绝；买卖真扣钱、真给货；钱不够、没东西可卖；按游戏日补货、限量；同一天货价不变、存档编解码；旧按钮作废、点击包经 mixin 进来；掌柜入座站位和朝向；三类正式掌柜都坐饮马驿站、每档台词中英都有；当铺的当、赎、丢票、过期、换掌柜、存档；不坐店的商人照货单卖货；铁匠磨刀、回炉、不接的几样、挨打和换掌柜不丢兵器；定打的收料、定钱、尾款、丢条子、转手、名声坏了照样取货；驿站铁匠卖镖师、皮甲两套和铁臂甲、麻布衬；成包的货付一份钱拿一包；写了 `pick` 的标签每天只摆那么几样。

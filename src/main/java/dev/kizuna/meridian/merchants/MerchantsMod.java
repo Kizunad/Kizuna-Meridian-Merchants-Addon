@@ -4,6 +4,7 @@ import dev.kizuna.meridian.humanoid.fabric.HumanoidReactions;
 import dev.kizuna.meridian.humanoid.fabric.HumanoidVisitors;
 import dev.kizuna.meridian.inventory.MobInventories;
 import dev.kizuna.meridian.inventory.MobInventory;
+import dev.kizuna.meridian.merchants.api.SmithOrders;
 import dev.kizuna.meridian.story.fabric.StoryKillings;
 import java.util.Optional;
 import net.fabricmc.api.ModInitializer;
@@ -29,6 +30,7 @@ public final class MerchantsMod implements ModInitializer {
     /** 每秒看一眼在线玩家：走进哪座聚落、走近哪位掌柜。 */
     private static final int PATROL = 20;
     static final ShopCounter COUNTER = new ShopCounter();
+    static final SmithBench BENCH = new SmithBench();
     /** 人物页上「杀了城镇掌柜」那一笔：缘由键和品德分（同货郎、鬼市摊主）。 */
     static final String SLAIN_KEEPER = "town_keeper.slain_keeper";
     static final int KILL_KEEPER = -20;
@@ -51,10 +53,15 @@ public final class MerchantsMod implements ModInitializer {
     @Override
     public void onInitialize() {
         PawnTicket.register();
+        OrderSlip.register();
+        BENCH.register();
+        Successors.register();
         ServerLifecycleEvents.SERVER_STARTED.register(MerchantKinds::load);
+        ServerLifecycleEvents.SERVER_STARTED.register(SmithOrders::load);
         ServerLifecycleEvents.END_DATA_PACK_RELOAD.register((server, resources, success) -> {
             if (success) {
                 MerchantKinds.load(server);
+                SmithOrders.load(server);
             }
         });
         ServerTickEvents.END_SERVER_TICK.register(server -> {

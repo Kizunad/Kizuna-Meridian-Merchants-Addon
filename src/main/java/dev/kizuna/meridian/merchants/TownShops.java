@@ -206,10 +206,20 @@ final class TownShops extends SavedData {
      * 不摆拳架。站姿走 PA-Mobs 的公共平和待机池，闲时专属剪辑到了再另接。
      */
     static void dress(Mob keeper, MerchantKind kind) {
+        if (keeper.entityTags().contains(SmithBench.AT_WORK)) {
+            // 正在砧前给客人干活，站姿归那边管。
+            return;
+        }
         if (keeper.entityTags().contains(SUCCESSOR)) {
-            // 接替的新掌柜：群演池里一张脸，不穿原掌柜那张（用户 12-18：换人换新面孔）。
+            // 接替的新掌柜：一家一张自己的脸，不穿原掌柜那张（用户 12-18：换人换新面孔）。
+            // 旧档里已经穿着群演脸的不换，免得同一个人忽然换了长相；没有自己那张的店也从群演里挑。
             // 三家店的话里都是「他」，只从男子的脸里挑。
-            StorySkins.dressPasserby(keeper, "男", null);
+            var own = Successors.skin(kind);
+            if (own.isPresent() && !keeper.hasAttached(StorySkins.SKIN)) {
+                StorySkins.dress(keeper, own.get());
+            } else {
+                StorySkins.dressPasserby(keeper, "男", null);
+            }
         } else {
             StorySkins.dress(keeper, kind.skin());
         }
@@ -334,7 +344,7 @@ final class TownShops extends SavedData {
         return Optional.ofNullable(best);
     }
 
-    private static boolean standable(ServerLevel level, BlockPos pos) {
+    static boolean standable(ServerLevel level, BlockPos pos) {
         return level.getBlockState(pos.below()).isSolid()
                 && level.getBlockState(pos).getCollisionShape(level, pos).isEmpty()
                 && level.getBlockState(pos.above()).getCollisionShape(level, pos.above()).isEmpty()
