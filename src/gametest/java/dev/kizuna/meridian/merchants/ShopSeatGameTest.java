@@ -5,15 +5,11 @@ import com.google.gson.JsonParser;
 import dev.kizuna.meridian.humanoid.fabric.HumanoidReactions;
 import dev.kizuna.meridian.humanoid.fabric.HumanoidVisitors;
 import dev.kizuna.meridian.story.fabric.StorySkins;
-import dev.kizuna.meridian.story.server.MerchantStanding;
-import dev.kizuna.meridian.story.server.MerchantStanding.Reputation;
-import dev.kizuna.meridian.story.server.MerchantStanding.Tone;
 import dev.kizuna.meridian.story.server.WuxiaRules.Band;
 import dev.kizuna.meridian.wildhouses.api.WildHouse;
 import dev.kizuna.meridian.wildhouses.api.WildSettlements;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
-import java.util.EnumSet;
 import java.util.List;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
@@ -28,7 +24,6 @@ import net.minecraft.world.level.levelgen.structure.BoundingBox;
  */
 public final class ShopSeatGameTest {
     private static final List<String> SHIPPED = List.of("apothecary", "weaponsmith", "bookseller");
-    private static final List<Integer> BANDS = List.of(80, 30, 0, -40, -90);
 
     @GameTest(maxTicks = 100)
     public void keeperSitsTwoStepsInsideTheDoorFacingOut(GameTestHelper test) {
@@ -65,24 +60,26 @@ public final class ShopSeatGameTest {
     public void keeperWalksInWhenTheCounterIsWatched(GameTestHelper test) {
         // 玩家已站在店里、看着柜台时掌柜不许当面冒出来（用户 12-15、orch 12-16 11:34）：
         // 从玩家看不见的远处生成、走进来站到柜台后头；走到前不做买卖。
-        var shop = new ShopFixture(test, ShopFixture.NEUTRAL, 0);
+        // 场子放在远处自己载的平地上：测试格位四周挨着别的用例的台子，用例一多就可能把掌柜的路全堵死（12-17、12-27）。
         var level = test.getLevel();
-        var post = shop.keeper.blockPosition();
-        var id = shop.keeper.getUUID();
-        shop.keeper.discard();
+        var column = test.absolutePos(BlockPos.ZERO).offset(-APART, 0, APART);
+        // 测试里的客人不带区块加载；正式玩家视距内的区块本来就在，掌柜要从 24–48 格外的暗处走来，先把那一圈载上。
+        var forced = forceAround(level, column);
+        var post = level.getHeightmapPos(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column);
         var front = post.east(4);
         level.setBlockAndUpdate(front.below(), Blocks.STONE.defaultBlockState());
-        stand(shop, front, net.minecraft.world.phys.Vec3.atCenterOf(post));
-        test.assertTrue(HumanoidVisitors.seen(level, post), "前提不成立：柜台前 4 格的客人看不见站位 " + where(shop));
-        // 测试里的客人不带区块加载；正式玩家视距内的区块本来就在，掌柜要从 24–48 格外的暗处走来，先把那一圈载上。
-        var forced = forceAround(level, post);
-        // 测试区的站位垫在地面上方几格的一块石头上，四面悬空，从地上走不上去：背着客人那边砌一道台阶下到地面，
-        // 像正式店铺一样有路进柜台。
-        int steps = stairsDown(level, post, net.minecraft.core.Direction.WEST);
+        var opened = new ShopFixture[1];
         var problems = new java.util.ArrayList<String>();
         var spawned = new net.minecraft.world.phys.Vec3[1];
         var last = new net.minecraft.world.phys.Vec3[1];
         test.succeedWhen(() -> {
+            if (opened[0] == null) {
+                // 刚强制的区块过几刻实体才跑起来，在那以前掌柜坐不下。
+                test.assertTrue(level.isPositionEntityTicking(post), "远处的场子还没载好：" + post.toShortString());
+                opened[0] = new ShopFixture(test, ShopFixture.NEUTRAL, 0, post);
+                opened[0].keeper.discard();
+            }
+            var shop = opened[0];
             // 每刻把客人摆回柜台前、看着柜台：假玩家的挪位和视线会被连接那头拉回去，只摆一次会悄悄转开。
             stand(shop, front, net.minecraft.world.phys.Vec3.atCenterOf(post));
             if (spawned[0] == null && !HumanoidVisitors.seen(level, post)) {
@@ -107,9 +104,9 @@ public final class ShopSeatGameTest {
             }
             last[0] = keeper.map(net.minecraft.world.entity.Mob::position).orElse(null);
             test.assertTrue(problems.isEmpty(), String.join("；", problems));
-            test.assertTrue(keeper.isPresent() && HumanoidVisitors.ready(keeper.get()), "等掌柜走到柜台后头：台阶 "
-                    + steps + " 级，掌柜 " + keeper.map(mob -> mob.blockPosition().toShortString()) + "，走来 "
-                    + dev.kizuna.meridian.humanoid.fabric.HumanoidApproaches.phase(id) + "，" + where(shop));
+            test.assertTrue(keeper.isPresent() && HumanoidVisitors.ready(keeper.get()), "等掌柜走到柜台后头：掌柜 "
+                    + keeper.map(mob -> mob.blockPosition().toShortString()) + "，走来 "
+                    + dev.kizuna.meridian.humanoid.fabric.HumanoidApproaches.phase(shop.keeper.getUUID()) + "，" + where(shop));
             test.assertTrue(keeper.get().position().distanceTo(net.minecraft.world.phys.Vec3.atBottomCenterOf(post)) <= 1.0,
                     "掌柜没站到柜台后头：" + keeper.get().blockPosition().toShortString());
             keeper.get().discard();
@@ -179,7 +176,7 @@ public final class ShopSeatGameTest {
     }
 
     private static final int STARE = 1200;
-    /** 离测试格位这么远，不和同批别的用例的场子碰上。 */
+    /** 离测试格位这么远，不和同批别的用例的场子碰上；两条用例各占一边。 */
     private static final int APART = 4096;
 
     /** 把客人摆到 {@code feet}、看向 {@code target}。 */
@@ -223,35 +220,6 @@ public final class ShopSeatGameTest {
     }
 
     private static final int WALK_CHUNKS = 4;
-    private static final int MAX_STAIRS = 32;
-
-    /** 台阶走完后在地面高度再开的平路长度：穿过测试区四周垫起来、挖下去的那圈，接上远处的空地。 */
-    private static final int LANE = 12;
-
-    /**
-     * 从站位朝 side 砌一级降一格的台阶，一直降到远处地面的高度（看高度图，不看脚下：测试区四周有别的用例垫的石头，
-     * 12-17 一遍里第一级脚下就是实地、砌了 0 级，掌柜的路全断在站位正下方 4 格）；每级垫实、上方留三格空，
-     * 再在地面高度往外开一段平路。返回砌了几级。
-     */
-    private static int stairsDown(net.minecraft.server.level.ServerLevel level, BlockPos post, net.minecraft.core.Direction side) {
-        // 取几处远点里最低的：单取一处可能正落在旁边用例的台子上。
-        int ground = Integer.MAX_VALUE;
-        for (int d = 24; d <= 56; d += 8) {
-            var far = post.relative(side, d);
-            ground = Math.min(ground, level.getHeight(
-                    net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, far.getX(), far.getZ()));
-        }
-        int steps = Math.max(0, Math.min(MAX_STAIRS, post.getY() - ground));
-        for (int k = 1; k <= steps + LANE; k++) {
-            var feet = post.relative(side, k).atY(post.getY() - Math.min(k, steps));
-            for (int up = 0; up < 3; up++) {
-                level.setBlockAndUpdate(feet.above(up), Blocks.AIR.defaultBlockState());
-            }
-            level.setBlockAndUpdate(feet.below(), Blocks.STONE.defaultBlockState());
-        }
-        return steps;
-    }
-
     @GameTest(maxTicks = 100)
     public void keeperStandsOnTheCounterAnchorWhenTheTemplateMarksOne(GameTestHelper test) {
         var level = test.getLevel();
@@ -275,7 +243,7 @@ public final class ShopSeatGameTest {
     }
 
     @GameTest(maxTicks = 100)
-    public void shippedKeepersSitInTheYinmaPostWithLinesForEveryTone(GameTestHelper test) {
+    public void shippedKeepersSitInTheYinmaPostWithLinesForEveryBand(GameTestHelper test) {
         var zh = lang("zh_cn");
         var en = lang("en_us");
         var skins = new java.util.HashSet<String>();
@@ -287,24 +255,13 @@ public final class ShopSeatGameTest {
             test.assertTrue(!kind.wares().isEmpty() && kind.daily() > 0, name + " 没有货单");
             test.assertTrue(skins.add(kind.skin()), name + " 和别的掌柜穿同一张皮肤：" + kind.skin());
             test.assertTrue(calms.add(kind.calm()), name + " 和别的掌柜摆同一种站姿：" + kind.calm());
-            var tones = EnumSet.noneOf(Tone.class);
-            for (int morality : BANDS) {
-                tones.add(MerchantStanding.judge(kind.leaning(), Reputation.of(morality)).tone());
-            }
             var greetings = new java.util.HashSet<String>();
             for (var band : Band.values()) {
                 String key = kind.key() + "greet." + band.key;
                 need(test, zh, en, key);
                 test.assertTrue(greetings.add(zh.get(key).getAsString()), name + " 两个品德段说同一句招呼：" + key);
             }
-            for (var tone : tones) {
-                if (tone != Tone.REFUSE) {
-                    need(test, zh, en, kind.key() + "quote." + tone.key);
-                    need(test, zh, en, kind.key() + "want." + tone.key);
-                }
-            }
-            for (var suffix : List.of("name", "show", "sold", "broke", "gone", "cannot", "full", "empty", "leave",
-                    "nothing", "poor", "bought")) {
+            for (var suffix : List.of("name", "broke", "cannot", "change", "full", "poor", "leave")) {
                 need(test, zh, en, kind.key() + suffix);
             }
             test.assertTrue(!ShopGoods.today(kind, java.util.UUID.randomUUID(), 0).isEmpty(), name + " 今天一样货也摆不出");

@@ -195,7 +195,7 @@ public final class SmithOrderGameTest {
             var order = OrderLedger.get(f.level).take(shop(f), other, goods, 5, SmithOrders.now(f.level));
             f.carry(copper(MONEY));
             f.greet();
-            test.assertTrue(f.counter().press(f.player, ShopCounter.COLLECT).isPresent(), "没条子也能取别人的");
+            test.assertTrue(!f.can(ShopCounter.COLLECT), "没条子也能取别人的");
             f.carry(OrderSlip.write(order, 2, copper(5).getHoverName()), copper(MONEY));
             f.greet();
             f.press(ShopCounter.COLLECT);
@@ -214,7 +214,7 @@ public final class SmithOrderGameTest {
                     SmithOrders.now(f.level));
             f.greet();
             test.assertTrue(f.keys().contains(SAY + "honour"), "没说认账的话");
-            test.assertTrue(f.counter().press(f.player, ShopCounter.LOOK).isPresent(), "不做他生意却让看货");
+            test.assertTrue(f.visit().isEmpty(), "不做他生意却让看货");
             f.press(ShopCounter.COLLECT);
             f.press(ShopCounter.FETCH);
             test.assertTrue(f.carried(Items.IRON_HELMET) == 1 && f.carried(cash()) == MONEY - 5, "名声坏了就扣着货");

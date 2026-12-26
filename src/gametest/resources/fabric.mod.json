@@ -17,6 +17,7 @@
       "dev.kizuna.meridian.merchants.ShopRestartGameTest",
       "dev.kizuna.meridian.merchants.LedgerKeepsBrokenGameTest",
       "dev.kizuna.meridian.merchants.ShopDeedsGameTest",
+      "dev.kizuna.meridian.merchants.SmithDeedsGameTest",
       "dev.kizuna.meridian.merchants.ShopSeatGameTest"
     ]
   },

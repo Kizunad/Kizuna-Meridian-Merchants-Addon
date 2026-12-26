@@ -1,5 +1,7 @@
 package dev.kizuna.meridian.merchants;
 
+import static dev.kizuna.meridian.currency.MerchantOffers.Page.BUY;
+import static dev.kizuna.meridian.currency.MerchantOffers.Page.SELL;
 import static dev.kizuna.meridian.merchants.ShopFixture.BREAD;
 import static dev.kizuna.meridian.merchants.ShopFixture.BREAD_STOCK;
 import static dev.kizuna.meridian.merchants.ShopFixture.TILL;
@@ -8,10 +10,15 @@ import static dev.kizuna.meridian.merchants.ShopFixture.copper;
 import static dev.kizuna.meridian.merchants.ShopFixture.item;
 
 import com.mojang.serialization.JsonOps;
+import dev.kizuna.meridian.currency.TradeRejected.Reason;
+import dev.kizuna.meridian.currency.TradeRejected;
 import java.util.Optional;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.common.ServerboundCustomClickActionPacket;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
@@ -26,23 +33,34 @@ public final class ShopTradeGameTest {
         try (var f = new ShopFixture(test, ShopFixture.NEUTRAL, 0)) {
             var cash = item("meridian_currency:copper_cash");
             f.carry(copper(PURSE));
-            f.greet();
-            f.press(ShopCounter.LOOK);
-            f.press(ShopCounter.ASK);
-            f.press(ShopCounter.PAY);
+            f.buy(Items.BREAD);
             test.assertTrue(f.carried(cash) == PURSE - BREAD && f.carried(Items.BREAD) == 1,
                     "买下以后钱货不对：铜钱 " + f.carried(cash) + "，面包 " + f.carried(Items.BREAD));
             test.assertTrue(f.stocked(cash) == TILL + BREAD && f.stocked(Items.BREAD) == BREAD_STOCK - 1,
                     "掌柜那边钱货不对：铜钱 " + f.stocked(cash) + "，面包 " + f.stocked(Items.BREAD));
-            test.assertTrue(f.keys().contains(f.kind.key() + "sold"), "成交没说话 " + f.keys());
-            // 钱不够：一文不动，货也不动，掌柜有一句话。
-            f.press(ShopCounter.NEXT);
-            test.assertTrue(f.counter().lot(f.player.getUUID()) == 0, "成交以后没从头翻");
-            f.press(ShopCounter.ASK);
-            f.press(ShopCounter.PAY);
+            // 钱不够：一文不动，货也不动。
+            test.assertTrue(f.refused(BUY, Items.BREAD).reason() == Reason.FUNDS, "钱不够，缘由不对");
             test.assertTrue(f.carried(cash) == SHORT && f.carried(Items.BREAD) == 1
-                    && f.stocked(Items.BREAD) == BREAD_STOCK - 1
-                    && f.keys().contains(f.kind.key() + "broke"), "钱不够也成交了：铜钱 " + f.carried(cash));
+                    && f.stocked(Items.BREAD) == BREAD_STOCK - 1, "钱不够也成交了：铜钱 " + f.carried(cash));
+        }
+        test.succeed();
+    }
+
+    /** 找不开、客人放不下：各说各的缘由，钱货不动。 */
+    @GameTest(maxTicks = 100)
+    public void noChangeOrNoRoomLeavesEverythingInPlace(GameTestHelper test) {
+        try (var f = new ShopFixture(test, ShopFixture.NEUTRAL, 0)) {
+            f.carry(new ItemStack(item("meridian_currency:cash_string")));
+            test.assertTrue(f.refused(BUY, Items.BREAD).reason() == Reason.CHANGE, "一贯钱买一百文的面包，钱匣找不开");
+            f.carry(new ItemStack(item("meridian_currency:silver_fragment"), 2));
+            var bag = f.player.getInventory();
+            for (int slot = 1; slot < Inventory.INVENTORY_SIZE; slot++) {
+                bag.setItem(slot, new ItemStack(Items.DIRT, 64));
+            }
+            var full = f.refused(BUY, Items.BREAD);
+            test.assertTrue(full.reason() == Reason.SPACE && full.full() == TradeRejected.Full.PAYER,
+                    "客人放不下，缘由不对 " + full.reason() + "/" + full.full());
+            test.assertTrue(f.stocked(Items.BREAD) == BREAD_STOCK && f.carried(Items.BREAD) == 0, "没成交货却动了");
         }
         test.succeed();
     }
@@ -51,18 +69,40 @@ public final class ShopTradeGameTest {
     public void sellingTakesTheGoodsAndPaysFromTheTill(GameTestHelper test) {
         try (var f = new ShopFixture(test, ShopFixture.NEUTRAL, 0)) {
             var cash = item("meridian_currency:copper_cash");
-            f.carry(new ItemStack(Items.WOOL.white(), 2));
+            var wool = Items.WOOL.white();
+            f.carry(new ItemStack(Items.DIRT), new ItemStack(wool, 2));
+            test.assertTrue(f.view().stock().sell().size() == 1, "不收的东西也摆上了卖货页");
+            test.assertTrue(f.price(SELL, wool) == WOOL, "收价不对 " + f.price(SELL, wool));
+            f.sell(wool);
+            test.assertTrue(f.carried(cash) == WOOL && f.carried(wool) == 1, "卖了以后钱货不对");
+            test.assertTrue(f.stocked(cash) == TILL - WOOL && f.stocked(wool) == 1, "掌柜没收下货或没付钱");
+            f.sell(wool);
+            test.assertTrue(f.view().stock().sell().isEmpty(), "卖光了还摆在卖货页上");
+            // 钱匣付不起整堆的钱。
+            f.carry(new ItemStack(wool, 64));
+            try {
+                f.quote(SELL, wool, 64);
+                test.fail("掌柜付不起也开了价");
+            } catch (TradeRejected poor) {
+                test.assertTrue(poor.reason() == Reason.FUNDS, "掌柜钱不够，缘由不对 " + poor.reason());
+            }
+        }
+        test.succeed();
+    }
+
+    /** 走近只说一句、不给按钮；右键开界面，同一句写在界面上方，不在聊天框里再说一遍。 */
+    @GameTest(maxTicks = 100)
+    public void walkingUpGetsOneLineAndTheWindowShowsIt(GameTestHelper test) {
+        try (var f = new ShopFixture(test, ShopFixture.NEUTRAL, 0)) {
+            String line = f.kind.key() + "greet.neutral";
             f.greet();
-            f.press(ShopCounter.SELL);
-            test.assertTrue(f.counter().bid(f.player.getUUID()) == WOOL, "收价不对 " + f.counter().bid(f.player.getUUID()));
-            f.press(ShopCounter.HAND);
-            test.assertTrue(f.carried(cash) == WOOL && f.carried(Items.WOOL.white()) == 1, "卖了以后钱货不对");
-            test.assertTrue(f.stocked(cash) == TILL - WOOL && f.stocked(Items.WOOL.white()) == 1, "掌柜没收下货或没付钱");
-            // 包里没有他收的：说一句，不给卖。
-            f.carry(new ItemStack(Items.DIRT));
-            f.press(ShopCounter.SELL);
-            test.assertTrue(f.keys().contains(f.kind.key() + "nothing") && f.counter().bid(f.player.getUUID()) == 0,
-                    "没东西可卖也开了价");
+            test.assertTrue(f.said().equals(java.util.List.of(line)) && f.step() == -1 && !f.trading(),
+                    "走近不止说了一句：" + f.keys());
+            var open = f.visit().orElseThrow();
+            test.assertTrue(open.greeting().getContents() instanceof TranslatableContents said && said.getKey().equals(line),
+                    "界面上方不是那句招呼：" + open.greeting());
+            test.assertTrue(f.said().size() == 1, "开了界面又在聊天框里说了一遍：" + f.keys());
+            test.assertTrue(open.buttons().isEmpty(), "这家没有别的事可办，却摆了按钮：" + open.buttons());
         }
         test.succeed();
     }
@@ -72,23 +112,17 @@ public final class ShopTradeGameTest {
         var f = new ShopFixture(test, ShopFixture.NEUTRAL, 0);
         var cash = item("meridian_currency:copper_cash");
         f.carry(copper(64), copper(64), copper(64), copper(64), copper(64));
-        f.greet();
-        for (int i = 0; i < BREAD_STOCK; i++) {
-            f.press(i == 0 ? ShopCounter.LOOK : ShopCounter.NEXT);
-            f.press(ShopCounter.ASK);
-            f.press(ShopCounter.PAY);
-        }
+        f.confirm(f.quote(BUY, Items.BREAD, BREAD_STOCK));
         test.assertTrue(f.stocked(Items.BREAD) == 0 && f.carried(Items.BREAD) == BREAD_STOCK, "三件面包没卖完");
-        f.press(ShopCounter.NEXT);
-        test.assertTrue(f.counter().lot(f.player.getUUID()) == 1, "卖完的面包还摆着");
+        test.assertTrue(f.row(BUY, Items.BREAD).orElseThrow().availableLots() == 0, "卖完的面包还能买");
         // 同一天再搭话：不补货。
-        f.greet();
+        f.visit();
         test.assertTrue(f.stocked(Items.BREAD) == 0, "同一天又补了货");
         var server = f.level.getServer();
         server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(),
                 "time add " + DAY);
         test.runAfterDelay(1, () -> {
-            f.greet();
+            f.visit();
             test.assertTrue(f.stocked(Items.BREAD) == BREAD_STOCK, "第二天没补货：面包 " + f.stocked(Items.BREAD));
             test.assertTrue(f.stocked(cash) == TILL, "第二天钱匣没回到登记的文数：" + f.stocked(cash));
             f.close();
@@ -122,16 +156,18 @@ public final class ShopTradeGameTest {
     /** 旧按钮作废；点击走原版自定义点击包，经本仓的 mixin 进来。 */
     @GameTest(maxTicks = 100)
     public void staleButtonsExpireAndClicksArriveThroughThePacket(GameTestHelper test) {
-        try (var f = new ShopFixture(test, ShopFixture.NEUTRAL, 0)) {
-            f.greet();
+        try (var f = new ShopFixture(test, Identifier.parse("meridian_merchants_gametest:pawner"), 0)) {
+            f.press(ShopCounter.PAWN);
             long first = f.step();
-            var look = new ShopCounter.Selection(f.keeper.getUUID().toString(), first, ShopCounter.LOOK);
-            new ServerboundCustomClickActionPacket(ShopCounter.ACTION, Optional.of(look.payload()))
+            var again = new ShopCounter.Selection(f.keeper.getUUID().toString(), first, ShopCounter.PAWN);
+            new ServerboundCustomClickActionPacket(ShopCounter.ACTION, Optional.of(again.payload()))
                     .handle(f.player.connection);
-            test.assertTrue(f.counter().lot(f.player.getUUID()) == 0 && f.step() > first, "点击包没进到柜台");
             long second = f.step();
-            var stale = f.counter().choose(f.player, look);
-            test.assertTrue(stale.isPresent() && f.step() == second, "旧按钮还能点");
+            test.assertTrue(second > first, "点击包没进到柜台");
+            test.assertTrue(f.counter().choose(f.player, again).isPresent() && f.step() == second, "旧按钮还能点");
+            // 谈完当回头看货：开的是交易界面，旧按钮跟着作废。
+            f.press(ShopCounter.TRADE);
+            test.assertTrue(f.trading() && f.step() == -1, "「买卖货物」没打开交易界面");
         }
         test.succeed();
     }

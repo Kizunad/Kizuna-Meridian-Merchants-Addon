@@ -59,9 +59,7 @@ public final class ShopDeedsGameTest {
             f.greet();
             f.press(ShopCounter.COLLECT);
             f.press(ShopCounter.FETCH);
-            f.press(ShopCounter.LOOK);
-            f.press(ShopCounter.ASK);
-            f.press(ShopCounter.PAY);
+            f.buy(Items.BREAD);
             test.assertTrue(f.carried(Items.BREAD) == 1 && deeds(f).equals(List.of(ShopDeeds.COLLECTED)),
                     "取货没记对，或买面包也记了：" + deeds(f));
         }

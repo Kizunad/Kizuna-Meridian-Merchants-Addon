@@ -148,8 +148,7 @@ public final class PawnGameTest {
     }
 
     private static boolean redeemable(ShopFixture f) {
-        var reply = f.counter().press(f.player, ShopCounter.REDEEM);
-        return reply.isEmpty();
+        return f.can(ShopCounter.REDEEM);
     }
 
     /** 邪派的当铺不做侠义之人的生意，可当在这儿的照样让赎。 */
@@ -163,7 +162,7 @@ public final class PawnGameTest {
             f.morality(SAINT);
             f.greet();
             test.assertTrue(f.keys().contains(PAWN + "honour"), "不认票：" + f.keys());
-            test.assertTrue(f.counter().press(f.player, ShopCounter.LOOK).isPresent(), "不做生意还给看货");
+            test.assertTrue(f.visit().isEmpty() && !f.trading(), "不做生意还开界面");
             f.press(ShopCounter.REDEEM);
             f.press(ShopCounter.RECLAIM);
             test.assertTrue(carries(f, blade), "没赎回来");
@@ -203,14 +202,13 @@ public final class PawnGameTest {
             shops.slain(f.level, f.keeper, Optional.empty());
             f.keeper.discard();
             var other = shops.seat(f.level, "gametest@" + UUID.randomUUID(), post, 0, f.kind).orElseThrow();
-            f.counter().greet(f.player, other);
-            f.press(ShopCounter.LOOK);
-            test.assertTrue(f.counter().press(f.player, ShopCounter.REDEEM).isPresent(), "别家也认这张票");
+            f.face(other);
+            test.assertTrue(f.can(ShopCounter.PAWN) && !f.can(ShopCounter.REDEEM), "别家也认这张票");
             other.discard();
             test.setTime(clock + TownShops.VACANT + 1);
             var next = shops.seat(f.level, f.settlement, post, 0, f.kind).orElseThrow();
             test.assertTrue(!next.getUUID().equals(f.keeper.getUUID()), "还是原来那位");
-            f.counter().greet(f.player, next);
+            f.face(next);
             f.press(ShopCounter.REDEEM);
             f.press(ShopCounter.RECLAIM);
             test.assertTrue(carries(f, blade), "接手的掌柜不认票");
@@ -250,9 +248,9 @@ public final class PawnGameTest {
             test.runAfterDelay(20, () -> {
                 f.carry(copper(150));
                 test.assertTrue(TravellingStalls.greet(f.player, seller, ROADSIDE), "不肯做生意");
-                f.press(ShopCounter.LOOK);
-                f.press(ShopCounter.ASK);
-                f.press(ShopCounter.PAY);
+                test.assertTrue(TravellingStalls.trading(f.player, seller), "界面没开");
+                f.at(seller);
+                f.buy(Items.BREAD);
                 test.assertTrue(f.carried(Items.BREAD) == 1 && f.carried(cash()) == 50, "没买成：" + f.keys());
                 TravellingStalls.close(f.player, seller);
                 test.assertFalse(TravellingStalls.trading(f.player, seller), "走了还谈着");

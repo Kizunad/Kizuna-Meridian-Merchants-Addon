@@ -6,7 +6,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Optional;
 import java.util.Random;
 import java.util.UUID;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -115,19 +114,21 @@ final class ShopGoods {
                 .mapToInt(ItemStack::getCount).sum();
     }
 
-    /** 玩家要卖的：包里第一件这位商人收的东西（一件），和它是收货单的哪一项。 */
+    /** 玩家能卖的一样东西（一件）和它是收货单的哪一项。 */
     record Offer(ItemStack goods, MerchantKind.Want want) { }
 
-    static Optional<Offer> offer(ServerPlayer player, MerchantKind kind) {
+    /** 玩家身上这位商人肯收的，每样一条，按格子先后排；带的组件不同（磨损、附魔）算不同的东西。 */
+    static List<Offer> offers(ServerPlayer player, MerchantKind kind) {
         var bag = player.getInventory();
+        var found = new ArrayList<Offer>();
         for (int slot = 0; slot < Inventory.INVENTORY_SIZE; slot++) {
             var stack = bag.getItem(slot);
-            for (var want : kind.buys()) {
-                if (want.wants(stack)) {
-                    return Optional.of(new Offer(stack.copyWithCount(1), want));
-                }
+            if (found.stream().anyMatch(offer -> ItemStack.isSameItemSameComponents(offer.goods(), stack))) {
+                continue;
             }
+            kind.buys().stream().filter(want -> want.wants(stack)).findFirst()
+                    .ifPresent(want -> found.add(new Offer(stack.copyWithCount(1), want)));
         }
-        return Optional.empty();
+        return found;
     }
 }

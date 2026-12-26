@@ -3,6 +3,8 @@ package dev.kizuna.meridian.merchants;
 import dev.kizuna.meridian.currency.CurrencyMod;
 import dev.kizuna.meridian.currency.CurrencyService;
 import dev.kizuna.meridian.currency.Price;
+import dev.kizuna.meridian.currency.Stall;
+import dev.kizuna.meridian.currency.TradeCounter;
 import dev.kizuna.meridian.currency.TradeRejected;
 import dev.kizuna.meridian.inventory.MobInventories;
 import dev.kizuna.meridian.inventory.MobInventory;
@@ -44,25 +46,22 @@ import net.minecraft.world.phys.AABB;
 import org.slf4j.LoggerFactory;
 
 /**
- * 铺子里的对话：看货、问价、买下、卖东西，全在聊天对话框里，走选项按钮和选项回显（和鬼市同一套范式）。
+ * 掌柜怎么接待客人。买卖在交易界面里（{@link ShopDesk}）；当东西、赎当、磨刀、定打、取货在聊天对话框里，
+ * 走选项按钮和选项回显（和鬼市同一套范式）。
  *
  * <ol>
- *   <li>走近柜台（或潜行右键掌柜）：掌柜按你的声望招呼一句。不做你生意的，说完就不理你；</li>
- *   <li>「看货」：今天摆的货一件件拿给你看，每件一句旁白；「问价」报价，价钱由声望价码规则定；</li>
- *   <li>「买下」：钱走 Currency 的真实账，不够时掌柜有一句话；成交当面交货；</li>
- *   <li>「卖东西」：掌柜看你包里有什么他收的，挑一件开价；「卖给他」成交。</li>
+ *   <li>走近柜台：掌柜按你的声望招呼一句，不用回话；</li>
+ *   <li>右键掌柜：开交易界面，买卖都在里头。不做你生意的不开，只说那一句；</li>
+ *   <li>界面上方的按钮（定打、当东西这些）：点了关界面，接着在对话框里谈；</li>
+ *   <li>不做你生意，或者手上正忙：当在这儿的、定在这儿的照样认，给对话框按钮。</li>
  * </ol>
  *
  * <p>每人一份对话状态（只在内存里，重启后旧按钮作废）；每组按钮一个序号，新的一组一出，旧按钮就点不动了。
  */
 final class ShopCounter {
     static final Identifier ACTION = Identifier.fromNamespaceAndPath(MerchantsMod.MOD_ID, "trade");
-    static final int LOOK = 1;
-    static final int NEXT = 2;
-    static final int ASK = 3;
-    static final int PAY = 4;
-    static final int SELL = 5;
-    static final int HAND = 6;
+    /** 谈完别的，回头看货：开交易界面。 */
+    static final int TRADE = 1;
     static final int LEAVE = 7;
     static final int PAWN = 8;
     static final int PLEDGE = 9;
@@ -80,7 +79,7 @@ final class ShopCounter {
     private static final String PAWNING = MerchantsMod.KEY + "pawn.";
     /** 走近到这么近就招呼；走开这么远就算离开柜台。 */
     static final double GREET = 3;
-    private static final double WANDER = 8;
+    static final double WANDER = 8;
     /** 掌柜这么远以内有原版村民，就算在村里，计村子口碑。 */
     static final int VILLAGE = 48;
     private static final int UUID_LENGTH = 36;
@@ -89,9 +88,8 @@ final class ShopCounter {
     /** 招呼记录的后缀：来时他手上有活，只说过一声。 */
     private static final String BUSY = "/busy";
     private static final String EXPIRED = MerchantsMod.KEY + "expired";
-    private static final Map<Integer, String> LABELS = Map.ofEntries(Map.entry(LOOK, "look"),
-            Map.entry(NEXT, "next"), Map.entry(ASK, "ask"), Map.entry(PAY, "pay"), Map.entry(SELL, "sell"),
-            Map.entry(HAND, "hand"), Map.entry(LEAVE, "leave"), Map.entry(PAWN, "pawn"), Map.entry(PLEDGE, "pledge"),
+    private static final Map<Integer, String> LABELS = Map.ofEntries(Map.entry(TRADE, "trade"),
+            Map.entry(LEAVE, "leave"), Map.entry(PAWN, "pawn"), Map.entry(PLEDGE, "pledge"),
             Map.entry(REDEEM, "redeem"), Map.entry(RECLAIM, "reclaim"), Map.entry(WHET, "whet"),
             Map.entry(ENTRUST, "entrust"), Map.entry(ORDER, "order"), Map.entry(OTHER, "other"),
             Map.entry(COMMISSION, "commission"), Map.entry(COLLECT, "collect"), Map.entry(FETCH, "fetch"));
@@ -129,10 +127,6 @@ final class ShopCounter {
         UUID deal;
         /** 眼下这组按钮里有哪些动作；不在里头的点选不认。 */
         Set<Integer> offered = Set.of();
-        int lot = -1;
-        long price;
-        ShopGoods.Offer offer;
-        long bid;
         /** 正谈着当的那一件和当价。 */
         ItemStack pledge = ItemStack.EMPTY;
         long loan;
@@ -225,8 +219,17 @@ final class ShopCounter {
         greeted.remove(player);
     }
 
-    /** 搭话：掌柜按玩家的品德段招呼一句，称呼和语气都在这一句里。不做生意的说完就不再给按钮。 */
+    /** 走近：掌柜按玩家的品德段招呼一句，称呼和语气都在这一句里，不用回话。 */
     void greet(ServerPlayer player, Mob keeper) {
+        receive(player, keeper, false /* trade */);
+    }
+
+    /** 右键掌柜：开交易界面，那句招呼写在界面上方。不做生意的只说那一句。 */
+    void visit(ServerPlayer player, Mob keeper) {
+        receive(player, keeper, true /* trade */);
+    }
+
+    private void receive(ServerPlayer player, Mob keeper, boolean trade) {
         var kind = TownShops.kind(keeper);
         if (kind.isEmpty()) {
             return;
@@ -245,12 +248,13 @@ final class ShopCounter {
         shop.ifPresent(home -> MerchantsMod.BENCH.collect(player, keeper,
                 PawnLedger.shop(home.settlement(), home.kind())));
         var verdict = judge(player, kind.get(), keeper);
-        say(player, kind.get(), "greet." + verdict.band().key);
+        String greeting = "greet." + verdict.band().key;
         talks.remove(player.getUUID());
         var talk = new Talk(keeper.getUUID(), kind.get());
         boolean owed = claim(player, talk, keeper, verdict).isPresent();
         boolean ordered = !placed(player, keeper).isEmpty();
         if (!verdict.serves()) {
+            say(player, kind.get(), greeting);
             if (owed || ordered) {
                 talks.put(player.getUUID(), talk);
                 if (owed) {
@@ -262,11 +266,11 @@ final class ShopCounter {
             }
             return;
         }
-        talks.put(player.getUUID(), talk);
-        var actions = new ArrayList<Integer>(List.of(LOOK));
-        if (!kind.get().buys().isEmpty()) {
-            actions.add(SELL);
+        if (!trade) {
+            say(player, kind.get(), greeting);
+            return;
         }
+        var actions = new ArrayList<Integer>();
         if (pawnshop(level, talk, keeper).isPresent()) {
             actions.add(PAWN);
         }
@@ -283,8 +287,27 @@ final class ShopCounter {
         if (owed || ticket(player, talk, keeper) != null) {
             actions.add(REDEEM);
         }
-        actions.add(LEAVE);
-        offer(player, talk, actions.stream().mapToInt(Integer::intValue).toArray());
+        var services = actions.stream().map(action -> new Stall.Service(service(action), label(action),
+                customer -> begin(customer, keeper, action))).toList();
+        ShopDesk.open(player, keeper, kind.get(), Component.translatable(kind.get().key() + greeting), services);
+    }
+
+    /** 界面上方按钮的号。 */
+    static Identifier service(int action) {
+        return Identifier.fromNamespaceAndPath(MerchantsMod.MOD_ID, LABELS.get(action));
+    }
+
+    /** 客人在界面上点了定打、当东西这类按钮：界面已经关了，从这一步起在对话框里谈。 */
+    private void begin(ServerPlayer player, Mob keeper, int action) {
+        TownShops.kind(keeper).ifPresent(kind -> {
+            var talk = new Talk(keeper.getUUID(), kind);
+            talk.step = ++steps;
+            talk.deal = UUID.randomUUID();
+            talk.offered = Set.of(action);
+            talks.put(player.getUUID(), talk);
+            choose(player, new Selection(keeper.getUUID().toString(), talk.step, action))
+                    .ifPresent(line -> player.sendSystemMessage(line.copy().withStyle(ChatFormatting.GRAY)));
+        });
     }
 
     /** 手上有别人的活：买卖等他回了柜台再谈，赎当、取定货照办。 */
@@ -312,14 +335,18 @@ final class ShopCounter {
         return verdict.serves() && !MerchantsMod.BENCH.busy(keeper);
     }
 
-    /** 这名玩家是不是正和他谈着。 */
+    /** 这名玩家是不是正和他谈着，或者开着他的交易界面。 */
     boolean talking(ServerPlayer player, Mob keeper) {
+        if (TradeCounter.trading(player, keeper)) {
+            return true;
+        }
         var talk = talks.get(player.getUUID());
         return talk != null && talk.keeper.equals(keeper.getUUID()) && keeper(player, talk) != null;
     }
 
-    /** 掌柜先走了：旧按钮作废。 */
-    void leave(ServerPlayer player) {
+    /** 掌柜先走了：旧按钮作废，界面收起。 */
+    void leave(ServerPlayer player, Mob keeper) {
+        TradeCounter.dismiss(player, keeper);
         talks.remove(player.getUUID());
     }
 
@@ -365,11 +392,7 @@ final class ShopCounter {
             return Optional.empty();
         }
         switch (choice.option()) {
-            case LOOK, NEXT -> browse(player, talk, keeper);
-            case ASK -> ask(player, talk, keeper, verdict);
-            case PAY -> pay(player, talk, keeper);
-            case SELL -> appraise(player, talk, keeper, verdict);
-            case HAND -> hand(player, talk, keeper);
+            case TRADE -> visit(player, keeper);
             case PAWN -> value(player, talk, keeper, verdict);
             case PLEDGE -> pledge(player, talk, keeper);
             case REDEEM -> redeem(player, talk, keeper, verdict);
@@ -391,132 +414,15 @@ final class ShopCounter {
         return Optional.empty();
     }
 
-    // ---------- 买 ----------
-
-    private void browse(ServerPlayer player, Talk talk, Mob keeper) {
-        var level = player.level();
-        var wares = ShopGoods.listed(keeper, talk.kind, TownShops.day(level)).stream()
-                .filter(listed -> listed.left() > 0).toList();
-        if (wares.isEmpty()) {
-            talk.lot = -1;
-            say(player, talk.kind, "empty");
-            offerSellOrLeave(player, talk);
-            return;
-        }
-        var shown = wares.stream().filter(listed -> listed.lot().index() > talk.lot).findFirst()
-                .orElse(wares.getFirst());
-        talk.lot = shown.lot().index();
-        talk.price = 0;
-        say(player, talk.kind, "show", named(shown.lot().bundle()), shown.left());
-        offer(player, talk, ASK, NEXT, LEAVE);
-    }
-
-    /** 单件只报名字，成包的带上件数。 */
-    private static Component named(ItemStack goods) {
-        return goods.getCount() == 1 ? goods.getHoverName()
-                : Component.translatable(MerchantsMod.KEY + "bundle", goods.getHoverName(), goods.getCount());
-    }
-
-    private Optional<ShopGoods.Listed> current(ServerPlayer player, Talk talk, Mob keeper) {
-        return ShopGoods.listed(keeper, talk.kind, TownShops.day(player.level())).stream()
-                .filter(listed -> listed.lot().index() == talk.lot && listed.left() > 0).findFirst();
-    }
-
-    private void ask(ServerPlayer player, Talk talk, Mob keeper, Verdict verdict) {
-        var ware = current(player, talk, keeper);
-        if (ware.isEmpty()) {
-            say(player, talk.kind, "gone");
-            offer(player, talk, NEXT, LEAVE);
-            return;
-        }
-        talk.price = verdict.ask(ware.get().lot().price());
-        say(player, talk.kind, "quote." + verdict.tone().key, named(ware.get().lot().bundle()));
-        cost(player, talk.price);
-        offer(player, talk, PAY, NEXT, LEAVE);
-    }
-
-    private void pay(ServerPlayer player, Talk talk, Mob keeper) {
-        var ware = current(player, talk, keeper);
-        if (ware.isEmpty() || talk.price <= 0) {
-            say(player, talk.kind, "gone");
-            offer(player, talk, NEXT, LEAVE);
-            return;
-        }
-        var money = CurrencyService.get(player.level().getServer());
-        var goods = ware.get().lot().bundle();
-        try {
-            var quote = money.quote(money.player(player), money.merchant(keeper), copper(talk.price), goods);
-            money.settle(operation(player, talk, "buy"), quote);
-        } catch (TradeRejected rejected) {
-            say(player, talk.kind, refusal(rejected, "broke", TradeRejected.Full.PAYEE));
-            offer(player, talk, NEXT, LEAVE);
-            return;
-        }
-        // 成交以后从头翻：「看下一件」先拿出还剩的第一样。
-        talk.price = 0;
-        talk.lot = -1;
-        say(player, talk.kind, "sold", named(goods));
-        offer(player, talk, NEXT, LEAVE);
-    }
-
-    /** 钱不够说 {@code funds}；收不下时，满的是掌柜（这笔里的 {@code keeper} 一方）说 full，是客人说 cannot。 */
+    /** 钱不够说 {@code funds}；找不开零钱说 change；收不下时，满的是掌柜（这笔里的 {@code keeper} 一方）说 full，是客人说 cannot。 */
     private static String refusal(TradeRejected rejected, String funds, TradeRejected.Full keeper) {
         if (rejected.reason() == TradeRejected.Reason.FUNDS) {
             return funds;
         }
+        if (rejected.reason() == TradeRejected.Reason.CHANGE) {
+            return "change";
+        }
         return rejected.full() == keeper ? "full" : "cannot";
-    }
-
-    // ---------- 卖 ----------
-
-    private void appraise(ServerPlayer player, Talk talk, Mob keeper, Verdict verdict) {
-        talk.offer = null;
-        var offer = ShopGoods.offer(player, talk.kind);
-        if (offer.isEmpty()) {
-            say(player, talk.kind, "nothing");
-            offer(player, talk, LOOK, LEAVE);
-            return;
-        }
-        long bid = verdict.bid(offer.get().want().price());
-        if (ShopGoods.cash(keeper) < bid) {
-            say(player, talk.kind, "poor");
-            offer(player, talk, LOOK, LEAVE);
-            return;
-        }
-        talk.offer = offer.get();
-        talk.bid = bid;
-        say(player, talk.kind, "want." + verdict.tone().key, offer.get().goods().getHoverName());
-        cost(player, bid);
-        offer(player, talk, HAND, LOOK, LEAVE);
-    }
-
-    private void hand(ServerPlayer player, Talk talk, Mob keeper) {
-        if (talk.offer == null) {
-            say(player, talk.kind, "nothing");
-            offer(player, talk, LOOK, LEAVE);
-            return;
-        }
-        var money = CurrencyService.get(player.level().getServer());
-        var goods = talk.offer.goods();
-        talk.offer = null;
-        try {
-            var quote = money.quote(money.merchant(keeper), money.player(player), copper(talk.bid), goods);
-            money.settle(operation(player, talk, "sell"), quote);
-        } catch (TradeRejected rejected) {
-            say(player, talk.kind, refusal(rejected, "poor", TradeRejected.Full.PAYER));
-            offer(player, talk, LOOK, LEAVE);
-            return;
-        }
-        say(player, talk.kind, "bought", goods.getHoverName());
-        offer(player, talk, SELL, LOOK, LEAVE);
-    }
-
-    private void offerSellOrLeave(ServerPlayer player, Talk talk) {
-        if (talk.kind.buys().isEmpty()) {
-            offer(player, talk, LEAVE);
-        } else {
-            offer(player, talk, SELL, LEAVE);
-        }
     }
 
     // ---------- 磨刀 ----------
@@ -528,7 +434,7 @@ final class ShopCounter {
         var look = SmithBench.look(held);
         if (!look.accepted()) {
             SmithBench.say(player, look.line, held.getHoverName());
-            offer(player, talk, WHET, LOOK, LEAVE);
+            offer(player, talk, WHET, TRADE, LEAVE);
             return;
         }
         boolean reforge = look == SmithBench.Verdict.REFORGE;
@@ -537,7 +443,7 @@ final class ShopCounter {
         SmithBench.say(player, reforge ? "worn_out" : "dull", held.getHoverName());
         player.sendSystemMessage(Component.translatable(MerchantsMod.KEY + "smith.fee", money(talk.fee))
                 .withStyle(ChatFormatting.DARK_GRAY));
-        offer(player, talk, ENTRUST, LOOK, LEAVE);
+        offer(player, talk, ENTRUST, TRADE, LEAVE);
     }
 
     /** 付工钱、交出兵器，铁匠起身去磨。手里换了东西就重新看。 */
@@ -555,7 +461,7 @@ final class ShopCounter {
             money.settle(operation(player, talk, "whet"), quote);
         } catch (TradeRejected rejected) {
             say(player, talk.kind, refusal(rejected, "broke", TradeRejected.Full.PAYEE));
-            offer(player, talk, WHET, LOOK, LEAVE);
+            offer(player, talk, WHET, TRADE, LEAVE);
             return;
         }
         // 结账可能重排背包，再取一次手里那把。
@@ -573,7 +479,7 @@ final class ShopCounter {
         var orders = SmithOrders.at(talk.kind.id());
         if (orders.isEmpty()) {
             SmithBench.say(player, "no_orders");
-            offer(player, talk, LOOK, LEAVE);
+            offer(player, talk, TRADE, LEAVE);
             return;
         }
         // 开着谈的时候数据包可能重读过：按登记名找位置，找不到就从头。
@@ -610,7 +516,7 @@ final class ShopCounter {
         var shop = shopKey(player.level(), keeper);
         if (order == null || shop.isEmpty()) {
             SmithBench.say(player, "no_orders");
-            offer(player, talk, LOOK, LEAVE);
+            offer(player, talk, TRADE, LEAVE);
             return;
         }
         var missing = SmithOrders.missing(player, order);
@@ -636,7 +542,7 @@ final class ShopCounter {
         player.getInventory().placeItemBackInInventory(OrderSlip.write(placed, order.days(), money(bill.balance())));
         SmithBench.say(player, "ordered", order.result().getHoverName());
         SmithOrders.COMMISSIONED.invoker().commissioned(player, keeper, order, placed);
-        offer(player, talk, OTHER, COLLECT, LOOK, LEAVE);
+        offer(player, talk, OTHER, COLLECT, TRADE, LEAVE);
     }
 
     /** 能在这家取的单子：手上条子写着的，和他自己下的；先好的在前。 */
@@ -717,7 +623,7 @@ final class ShopCounter {
         }
         if (open(verdict, keeper)) {
             actions.add(ORDER);
-            actions.add(LOOK);
+            actions.add(TRADE);
         }
         actions.add(LEAVE);
         offer(player, talk, actions.stream().mapToInt(Integer::intValue).toArray());
@@ -785,13 +691,13 @@ final class ShopCounter {
         var want = talk.kind.pawn().flatMap(rules -> rules.want(held));
         if (want.isEmpty()) {
             pawnSay(player, held.isEmpty() ? "empty_hand" : "unwanted");
-            offer(player, talk, PAWN, LOOK, LEAVE);
+            offer(player, talk, PAWN, TRADE, LEAVE);
             return;
         }
         long loan = verdict.bid(PawnRules.worth(want.get().price(), held.getDamageValue(), held.getMaxDamage()));
         if (ShopGoods.cash(keeper) < loan) {
             say(player, talk.kind, "poor");
-            offer(player, talk, LOOK, LEAVE);
+            offer(player, talk, TRADE, LEAVE);
             return;
         }
         talk.pledge = held.copyWithCount(1);
@@ -819,7 +725,7 @@ final class ShopCounter {
             money.settle(operation(player, talk, "pawn"), quote);
         } catch (TradeRejected rejected) {
             say(player, talk.kind, refusal(rejected, "poor", TradeRejected.Full.PAYER));
-            offer(player, talk, LOOK, LEAVE);
+            offer(player, talk, TRADE, LEAVE);
             return;
         }
         // 结算把东西放进了掌柜背囊；背囊每天清空、死了也清，挪进账里才存得住。
@@ -831,7 +737,7 @@ final class ShopCounter {
                 money(PawnRules.cost(talk.loan, rules.interest(), true /* ticketed */))));
         ShopDeeds.pawned(player, keeper, pledge);
         pawnSay(player, "pledged", goods.getHoverName());
-        offer(player, talk, PAWN, LOOK, LEAVE);
+        offer(player, talk, PAWN, TRADE, LEAVE);
     }
 
     /** 身上这家开的票：手里拿着的先看；没有为空。 */
@@ -933,7 +839,7 @@ final class ShopCounter {
 
     private void offerAfterClaim(ServerPlayer player, Talk talk, Mob keeper, Verdict verdict) {
         if (open(verdict, keeper)) {
-            offer(player, talk, PAWN, LOOK, LEAVE);
+            offer(player, talk, PAWN, TRADE, LEAVE);
         } else {
             offer(player, talk, LEAVE);
         }
@@ -999,14 +905,9 @@ final class ShopCounter {
     }
 
     /** 掌柜的话、旁白：键在这类商人自己名下（{@code merchant.<命名空间>.<名>.<后缀>}）。 */
-    private static void say(ServerPlayer player, MerchantKind kind, String suffix, Object... args) {
+    static void say(ServerPlayer player, MerchantKind kind, String suffix, Object... args) {
         player.sendSystemMessage(Component.translatable(kind.key() + suffix, args)
                 .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
-    }
-
-    private static void cost(ServerPlayer player, long copper) {
-        player.sendSystemMessage(Component.translatable(MerchantsMod.KEY + "cost",
-                CurrencyMod.catalog().format(copper(copper))).withStyle(ChatFormatting.DARK_GRAY));
     }
 
     /** 新一组按钮：旧按钮随之作废。 */
@@ -1035,17 +936,6 @@ final class ShopCounter {
     long step(UUID player) {
         var talk = talks.get(player);
         return talk == null ? -1 : talk.step;
-    }
-
-    /** 这位客人眼下问到的价（文）；没问价时为 0。 */
-    long price(UUID player) {
-        var talk = talks.get(player);
-        return talk == null ? 0 : talk.price;
-    }
-
-    long bid(UUID player) {
-        var talk = talks.get(player);
-        return talk == null || talk.offer == null ? 0 : talk.bid;
     }
 
     /** 眼下开出的当价；没在谈当为 0。 */
@@ -1077,9 +967,10 @@ final class ShopCounter {
         return talk == null || talk.claim == null ? 0 : talk.claim.cost();
     }
 
-    int lot(UUID player) {
+    /** 眼下这组按钮里有没有这个动作。 */
+    boolean offers(UUID player, int action) {
         var talk = talks.get(player);
-        return talk == null ? -1 : talk.lot;
+        return talk != null && talk.offered.contains(action);
     }
 
     /** 测试用：替这位客人点下当前这组按钮里的某个动作。 */

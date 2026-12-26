@@ -1,16 +1,25 @@
 package dev.kizuna.meridian.merchants;
 
 import com.mojang.authlib.GameProfile;
+import dev.kizuna.meridian.currency.CurrencyService;
+import dev.kizuna.meridian.currency.MerchantOffers;
+import dev.kizuna.meridian.currency.MerchantService;
+import dev.kizuna.meridian.currency.TradeCounter;
+import dev.kizuna.meridian.currency.TradeRejected;
+import dev.kizuna.meridian.currency.TradeWire;
 import dev.kizuna.meridian.technique.fabric.testing.RecordingConnection;
 import dev.kizuna.meridian.technique.fabric.testing.TestPlayers;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ClientInformation;
@@ -70,7 +79,9 @@ final class ShopFixture implements AutoCloseable {
         // 带上动画的 play / stop 通道：不带的话握手期（600 刻）一过就被 Players-Animation 踢下线，长测试后半段等于没人看着。
         connection = new RecordingConnection(List.of(
                 Identifier.parse("kizuna_players_animation:play"),
-                Identifier.parse("kizuna_players_animation:stop")));
+                Identifier.parse("kizuna_players_animation:stop"),
+                // 客户端认得交易窗的几种包，开窗、回话、收窗才发得过来。
+                TradeWire.Open.TYPE.id(), TradeWire.Reply.TYPE.id(), TradeWire.Close.TYPE.id()));
         TestPlayers.logIn(player, connection);
         player.getInventory().clearContent();
         var spot = post.east();
@@ -123,18 +134,148 @@ final class ShopFixture implements AutoCloseable {
         return MerchantsMod.COUNTER;
     }
 
-    void greet() {
-        counter().greet(player, keeper);
+    /** 眼前是哪位掌柜；没另说就是柜台后这位。 */
+    private Mob facing;
+
+    private Mob facing() {
+        return facing == null ? keeper : facing;
     }
 
-    /** 点当前这组按钮里的一个动作；这一步不成时断言失败并带上原因。 */
+    void greet() {
+        counter().greet(player, facing());
+    }
+
+    /** 走到另一位掌柜面前。 */
+    void face(Mob other) {
+        facing = other;
+        greet();
+    }
+
+    /** 界面已经由别处开在这个人面前。 */
+    void at(Mob other) {
+        facing = other;
+    }
+
+    /** 右键掌柜；开了交易界面就返回那一包，没开为空。 */
+    Optional<TradeWire.Open> visit() {
+        return visit(counter());
+    }
+
+    private Optional<TradeWire.Open> visit(ShopCounter desk) {
+        int before = opened().size();
+        desk.visit(player, facing());
+        var now = opened();
+        return now.size() > before ? Optional.of(now.getLast()) : Optional.empty();
+    }
+
+    private List<TradeWire.Open> opened() {
+        return connection.packets().stream().filter(ClientboundCustomPayloadPacket.class::isInstance)
+                .map(packet -> ((ClientboundCustomPayloadPacket) packet).payload())
+                .filter(TradeWire.Open.class::isInstance).map(TradeWire.Open.class::cast).toList();
+    }
+
+    boolean trading() {
+        return TradeCounter.trading(player, facing());
+    }
+
+    /** 重新走上前，能不能办这件事：对话框里有这个按钮，或者界面上方有。 */
+    boolean can(int action) {
+        var window = visit();
+        return counter().offers(player.getUUID(), action) || window.filter(open -> button(open, action)).isPresent();
+    }
+
+    private static boolean button(TradeWire.Open open, int action) {
+        return open.buttons().stream().anyMatch(button -> button.id().equals(ShopCounter.service(action)));
+    }
+
+    /** 做一个动作：对话框里眼下有这个按钮就点它，没有就右键掌柜、点界面上方的按钮（走真实的包）。 */
     void press(int action) {
-        var reply = counter().press(player, action);
+        press(counter(), action);
+    }
+
+    void press(ShopCounter desk, int action) {
+        if (!desk.offers(player.getUUID(), action)) {
+            var window = visit(desk);
+            if (window.isPresent()) {
+                test.assertTrue(button(window.get(), action), "界面上没有这个按钮：" + ShopCounter.service(action));
+                new ServerboundCustomPayloadPacket(new TradeWire.Serve(window.get().session(), ShopCounter.service(action)))
+                        .handle(player.connection);
+                test.assertFalse(trading(), "点了按钮界面没关：" + ShopCounter.service(action));
+                return;
+            }
+        }
+        var reply = desk.press(player, action);
         test.assertTrue(reply.isEmpty(), "点选没办成：" + reply.map(c -> c.getString()).orElse(""));
+    }
+
+    // ---------- 交易界面 ----------
+
+    private MerchantService merchants() {
+        return CurrencyService.get(level.getServer()).merchants();
+    }
+
+    private int sequence;
+
+    /** 界面里此刻的两页货；没开着就先右键。 */
+    MerchantService.View view() {
+        if (!trading()) {
+            test.assertTrue(visit().isPresent(), "交易界面没打开 " + keys());
+        }
+        return merchants().view(player, opened().getLast().session());
+    }
+
+    Optional<MerchantOffers.Row> row(MerchantOffers.Page page, Item goods) {
+        var stock = view().stock();
+        return (page == MerchantOffers.Page.BUY ? stock.buy() : stock.sell()).stream()
+                .filter(row -> row.goods().is(goods)).findFirst();
+    }
+
+    long price(MerchantOffers.Page page, Item goods) {
+        return row(page, goods).orElseThrow(() -> new IllegalStateException("界面里没有 " + goods)).price().units();
+    }
+
+    MerchantService.Quoted quote(MerchantOffers.Page page, Item goods, int lots) {
+        var view = view();
+        var rows = page == MerchantOffers.Page.BUY ? view.stock().buy() : view.stock().sell();
+        int index = 0;
+        while (index < rows.size() && !rows.get(index).goods().is(goods)) {
+            index++;
+        }
+        test.assertTrue(index < rows.size(), "界面里没有 " + goods);
+        return merchants().select(player, view.session(),
+                new MerchantService.Selection(view.version(), page, index, lots, ++sequence));
+    }
+
+    void confirm(MerchantService.Quoted quote) {
+        merchants().confirm(player, quote.ticket());
+    }
+
+    /** 在界面里买一份、卖一件。 */
+    void buy(Item goods) {
+        confirm(quote(MerchantOffers.Page.BUY, goods, 1));
+    }
+
+    void sell(Item goods) {
+        confirm(quote(MerchantOffers.Page.SELL, goods, 1));
+    }
+
+    /** 这一笔该做不成，返回缘由。 */
+    TradeRejected refused(MerchantOffers.Page page, Item goods) {
+        try {
+            quote(page, goods, 1);
+        } catch (TradeRejected rejected) {
+            return rejected;
+        }
+        throw new IllegalStateException("该做不成的买卖报出了价：" + goods);
     }
 
     long step() {
         return counter().step(player.getUUID());
+    }
+
+    /** 掌柜在聊天框里说过的话（别的模组和原版的行不算）。 */
+    List<String> said() {
+        return keys().stream().filter(key -> key.startsWith(kind.key())).toList();
     }
 
     /** 客人收到过的聊天行里的翻译键，按先后排（服务端不带模组语言文件，核键名不核原文）。 */

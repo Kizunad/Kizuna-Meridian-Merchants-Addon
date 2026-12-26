@@ -211,11 +211,11 @@ public final class SmithGameTest {
         try (var f = shop(test)) {
             var id = f.player.getUUID();
             var midway = new ShopCounter();
-            midway.greet(f.player, f.keeper);
             hold(f, blade(f, 0), MONEY);
+            f.press(midway, ShopCounter.WHET);
             f.press(ShopCounter.WHET);
             f.press(ShopCounter.ENTRUST);
-            test.assertTrue(midway.press(f.player, ShopCounter.WHET).isEmpty() && midway.step(id) == -1,
+            test.assertTrue(midway.press(f.player, ShopCounter.ENTRUST).isEmpty() && midway.step(id) == -1,
                     "手上有活还接着谈");
             // 换成一位刚走近的客人。
             var counter = new ShopCounter();
@@ -229,7 +229,7 @@ public final class SmithGameTest {
             OrderLedger.get(f.level).take(key(f), id, new ItemStack(Items.IRON_HELMET), 5,
                     dev.kizuna.meridian.merchants.api.SmithOrders.now(f.level));
             counter.greet(f.player, f.keeper);
-            test.assertTrue(counter.press(f.player, ShopCounter.LOOK).isPresent(), "忙着还给看货");
+            test.assertTrue(counter.press(f.player, ShopCounter.TRADE).isPresent(), "忙着还给看货");
             test.assertTrue(counter.press(f.player, ShopCounter.COLLECT).isEmpty()
                     && counter.press(f.player, ShopCounter.FETCH).isEmpty() && f.carried(Items.IRON_HELMET) == 1,
                     "忙着就取不到定货");

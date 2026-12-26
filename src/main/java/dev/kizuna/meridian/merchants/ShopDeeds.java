@@ -10,7 +10,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.ItemStack;
 
-/** 当东西、赎回、取走定打的货，各记一笔进时间线。平常买卖不记；定下一件由登记定打的仓记。 */
+/** 当东西、赎回、取走定打的货，各记一笔进时间线。平常买卖不记；定下一件见 {@link SmithDeeds}。 */
 final class ShopDeeds {
     static final String PAWNED = MerchantsMod.MOD_ID + ":pawned";
     static final String REDEEMED = MerchantsMod.MOD_ID + ":redeemed";

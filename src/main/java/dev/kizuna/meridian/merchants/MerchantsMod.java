@@ -22,7 +22,7 @@ import net.minecraft.world.level.Level;
 
 /**
  * 城镇商人：在饮马驿站这类聚落里配坐店的掌柜，用钱买现成的成药、兵器、书，也收东西。
- * 给不给做、几成价看玩家的声望（剧情的声望价码规则）；买卖走对话框和 Currency 的真实账。
+ * 给不给做、几成价看玩家的声望（剧情的声望价码规则）；买卖走 Currency 的交易界面和真实账。
  */
 public final class MerchantsMod implements ModInitializer {
     public static final String MOD_ID = "meridian_merchants";
@@ -55,6 +55,7 @@ public final class MerchantsMod implements ModInitializer {
         PawnTicket.register();
         OrderSlip.register();
         BENCH.register();
+        SmithDeeds.initialize();
         Successors.register();
         ServerLifecycleEvents.SERVER_STARTED.register(MerchantKinds::load);
         ServerLifecycleEvents.SERVER_STARTED.register(SmithOrders::load);
@@ -79,15 +80,15 @@ public final class MerchantsMod implements ModInitializer {
             }
         });
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> COUNTER.forget(handler.player.getUUID()));
-        // 潜行右键掌柜开口；不潜行也不弹原版的交易界面。
+        // 右键掌柜开交易界面（用户 12-27：普通掌柜直接给界面，不做对话），不弹原版的。
         UseEntityCallback.EVENT.register((player, level, hand, entity, hit) -> {
             if (!(entity instanceof Mob mob) || !mob.entityTags().contains(TownShops.KEEPER)) {
                 return InteractionResult.PASS;
             }
             // 挨了打正在求饶、逃、躲、往回走的掌柜不做买卖；还走在来店的路上的也不做，等人到了柜台后头。
-            if (player instanceof ServerPlayer server && player.isShiftKeyDown() && !HumanoidReactions.busy(mob)
+            if (player instanceof ServerPlayer server && !HumanoidReactions.busy(mob)
                     && HumanoidVisitors.ready(mob)) {
-                COUNTER.greet(server, mob);
+                COUNTER.visit(server, mob);
             }
             return InteractionResult.SUCCESS;
         });

@@ -1,15 +1,19 @@
 package dev.kizuna.meridian.merchants;
 
+import static dev.kizuna.meridian.currency.MerchantOffers.Page.BUY;
 import static dev.kizuna.meridian.merchants.ShopFixture.BREAD;
 
+import dev.kizuna.meridian.currency.TradeRejected;
+import dev.kizuna.meridian.story.server.WuxiaRules.Band;
 import java.util.List;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
-import dev.kizuna.meridian.story.server.WuxiaRules.Band;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.Items;
 
 /**
- * 五段品德在正、中、邪三类掌柜那里：走真实的搭话、看货、问价，核报出来的价和拒绝。
+ * 五段品德在正、中、邪三类掌柜那里：右键掌柜开交易界面，核界面里的价、上方的态度和拒绝。
  * 底价 100 文的面包，报价就是千分比的十分之一，表里的数一眼能对。
  */
 public final class MerchantStandingShopGameTest {
@@ -24,19 +28,18 @@ public final class MerchantStandingShopGameTest {
     private static void sweep(GameTestHelper test, Identifier kind, List<Long> expected) {
         for (int band = 0; band < BANDS.size(); band++) {
             try (var f = new ShopFixture(test, kind, BANDS.get(band))) {
-                f.greet();
+                var open = f.visit();
                 String where = kind.getPath() + " 品德 " + BANDS.get(band);
+                String greeting = f.kind.key() + "greet." + Band.of(BANDS.get(band)).key;
                 if (expected.get(band) == REFUSED) {
-                    test.assertTrue(f.step() == -1, where + " 该被拒却给了按钮");
-                    test.assertTrue(f.keys().contains(f.kind.key() + "greet."
-                            + Band.of(BANDS.get(band)).key), where + " 没说拒绝的话 " + f.keys());
+                    test.assertTrue(open.isEmpty() && !f.trading() && f.step() == -1, where + " 该被拒却开了界面");
+                    test.assertTrue(f.said().equals(List.of(greeting)), where + " 没只说那一句拒绝的话 " + f.keys());
                     continue;
                 }
-                test.assertTrue(f.step() > 0, where + " 不该被拒");
-                f.press(ShopCounter.LOOK);
-                test.assertTrue(f.counter().lot(f.player.getUUID()) == 0, where + " 看货没先拿面包");
-                f.press(ShopCounter.ASK);
-                long price = f.counter().price(f.player.getUUID());
+                test.assertTrue(open.isPresent(), where + " 不该被拒");
+                test.assertTrue(open.get().greeting().getContents() instanceof TranslatableContents said
+                        && said.getKey().equals(greeting), where + " 界面上方的态度不对 " + open.get().greeting());
+                long price = f.price(BUY, Items.BREAD);
                 test.assertTrue(price == expected.get(band), where + " 报价 " + price + "，应为 " + expected.get(band)
                         + "（底价 " + BREAD + "）");
             }
@@ -61,16 +64,21 @@ public final class MerchantStandingShopGameTest {
         test.succeed();
     }
 
-    /** 两次点选之间品德掉到正派店不做的那一段：下一步就不做了，按钮作废。 */
+    /** 开着界面时品德掉到正派店不做的那一段：报过的价作废，界面收起，掌柜说那一句。 */
     @GameTest(maxTicks = 100)
     public void fallingIntoRuinMidTalkEndsTheTrade(GameTestHelper test) {
         try (var f = new ShopFixture(test, ShopFixture.UPRIGHT, 0)) {
-            f.greet();
-            f.press(ShopCounter.LOOK);
+            f.carry(ShopFixture.copper(BREAD));
+            var quote = f.quote(BUY, Items.BREAD, 1);
             f.morality(-90);
-            f.counter().press(f.player, ShopCounter.ASK);
-            test.assertTrue(f.step() == -1, "品德变坏以后还能接着问价");
-            test.assertTrue(f.counter().press(f.player, ShopCounter.ASK).isPresent(), "作废的按钮还能点");
+            try {
+                f.confirm(quote);
+                test.fail("品德变坏以后照旧成交");
+            } catch (TradeRejected stale) {
+                test.assertTrue(stale.reason() == TradeRejected.Reason.STALE, "作废的缘由不对 " + stale.reason());
+            }
+            test.assertTrue(!f.trading() && f.carried(Items.BREAD) == 0, "品德变坏以后界面还开着");
+            test.assertTrue(f.keys().contains(f.kind.key() + "greet.ruthless"), "收了界面没说话 " + f.keys());
         }
         test.succeed();
     }

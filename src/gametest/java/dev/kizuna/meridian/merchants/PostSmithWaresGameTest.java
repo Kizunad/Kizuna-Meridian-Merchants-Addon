@@ -112,12 +112,6 @@ public final class PostSmithWaresGameTest {
 
     private static void buy(ShopFixture f, ShopGoods.Lot wanted) {
         f.carry(ShopFixture.copper(PURSE));
-        f.greet();
-        f.press(ShopCounter.LOOK);
-        for (int i = 0; i < DAILY && f.counter().lot(f.player.getUUID()) != wanted.index(); i++) {
-            f.press(ShopCounter.NEXT);
-        }
-        f.press(ShopCounter.ASK);
-        f.press(ShopCounter.PAY);
+        f.buy(wanted.stack().getItem());
     }
 }

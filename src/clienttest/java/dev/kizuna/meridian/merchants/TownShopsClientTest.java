@@ -1,5 +1,6 @@
 package dev.kizuna.meridian.merchants;
 
+import dev.kizuna.meridian.currency.client.TradeHands;
 import dev.kizuna.meridian.wildhouses.api.WildSettlement;
 import dev.kizuna.meridian.wildhouses.api.WildSettlements;
 import java.io.IOException;
@@ -31,7 +32,7 @@ import net.minecraft.world.phys.Vec3;
  * 实拍：固定种子建一个普通世界，原版定位找最近的饮马驿站，飞过去等它按正式世界生成落地、登记，人走进去，三位掌柜由巡视请进各自的屋。
  * （在出生点 /place 常因地形不认起点而失败，所以改走自然生成。）
  * 先不搭话，退开一点给三位各拍一张站姿（平和待机：背手、拢袖、抱臂，不该有拳架）。
- * 再依次走到三位柜台前：搭话、看货、问价拍一张，买下拍一张。最后把品德换成邪极，再去正派的药铺，拍被拒的那一句。
+ * 再依次走到三位柜台前：右键开交易界面拍一张，买下一件拍一张。最后把品德换成邪极，再去正派的药铺，拍被拒的那一句。
  */
 public final class TownShopsClientTest implements FabricClientGameTest {
     private static final List<String> KEEPERS = List.of("apothecary", "weaponsmith", "bookseller");
@@ -125,42 +126,49 @@ public final class TownShopsClientTest implements FabricClientGameTest {
         return found == null ? Optional.empty() : Optional.of(found.getFirst());
     }
 
-    /** 走到这位掌柜柜台前：搭话、看货、问价拍一张；buy 为真时买下再拍一张，否则只拍搭话那句。 */
+    /** 走到这位掌柜柜台前，真按右键：buy 为真时交易界面该打开，拍一张，买一件付得起的再拍一张；否则界面不该开，只拍他那一句。 */
     private static String visit(ClientGameTestContext context, TestSingleplayerContext world, WildSettlement post,
                                 String name, boolean buy) {
         var host = world.getServer();
+        var hands = new TradeHands(context);
         context.runOnClient(client -> client.gui.hud.getChat().clearMessages(false /* clearSentMessageHistory */));
-        String line = host.computeOnServer(server -> {
+        var id = host.computeOnServer(server -> {
             var keeper = keeper(server, post, name);
             var player = server.getPlayerList().getPlayers().getFirst();
             player.setGameMode(GameType.SURVIVAL);
             purse(player);
             face(player, keeper, FRONT, keeper.getEyeHeight());
-            MerchantsMod.COUNTER.greet(player, keeper);
-            if (buy) {
-                MerchantsMod.COUNTER.press(player, ShopCounter.LOOK);
-                MerchantsMod.COUNTER.press(player, ShopCounter.ASK);
-            }
-            return name + " 站在 " + keeper.blockPosition().toShortString() + "，报价 "
-                    + MerchantsMod.COUNTER.price(player.getUUID()) + " 文\n";
+            return keeper.getUUID();
         });
         context.waitTicks(SETTLE);
         world.getConnection().waitForChunksRender();
-        context.takeScreenshot(name + (buy ? "-ask" : "-refused"));
-        if (buy) {
-            long left = host.computeOnServer(server -> {
-                var player = server.getPlayerList().getPlayers().getFirst();
-                MerchantsMod.COUNTER.press(player, ShopCounter.PAY);
-                return MerchantsMod.COUNTER.price(player.getUUID());
-            });
-            // 成交后柜台把报价清零；没成交（钱不够、腾不出地方）报价还挂着。
-            if (left != 0) {
-                throw new AssertionError(name + " 付钱没成交，报价还挂着 " + left + " 文");
-            }
+        hands.use(id);
+        if (!buy) {
             context.waitTicks(SETTLE);
-            context.takeScreenshot(name + "-bought");
+            if (hands.open()) {
+                throw new AssertionError(name + " 不做生意却开了交易界面");
+            }
+            context.takeScreenshot(name + "-refused");
+            return name + " 不做\n";
         }
-        return line;
+        hands.settle();
+        for (var row : hands.rows()) {
+            hands.pick(other -> other.id().equals(row.id()));
+            if (hands.quoted()) {
+                break;
+            }
+        }
+        context.waitTicks(SETTLE);
+        context.takeScreenshot(name + "-window");
+        if (!hands.quoted()) {
+            throw new AssertionError(name + " 的货一样也买不起");
+        }
+        hands.deal("purchase");
+        context.waitTicks(SETTLE);
+        context.takeScreenshot(name + "-bought");
+        int rows = hands.rows().size();
+        hands.close();
+        return name + " 摆了 " + rows + " 样，买成一件\n";
     }
 
     /**

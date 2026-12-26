@@ -13,19 +13,19 @@ public final class TravellingStalls {
     private TravellingStalls() { }
 
     /**
-     * 和这名玩家做买卖：头一回（和每换一日）先摆货，再招呼一句、给出看货的按钮。这个人的背囊归货单用，原来的东西会清掉。
+     * 和这名玩家做买卖：头一回（和每换一日）先摆货，再打开交易界面，招呼那句写在界面上方；不肯做的只说一句。这个人的背囊归货单用，原来的东西会清掉。
      * 死了货和钱都不掉。返回他肯不肯做这笔生意；货单没登记也是不肯。
      */
     public static boolean greet(ServerPlayer player, Mob seller, Identifier wares) {
         return RoadStalls.greet(player, seller, wares);
     }
 
-    /** 这名玩家是不是还在和他看货、谈价。走远了、说了告辞就不算。 */
+    /** 这名玩家是不是还开着他的交易界面。走远了、关了界面就不算。 */
     public static boolean trading(ServerPlayer player, Mob seller) {
         return RoadStalls.trading(player, seller);
     }
 
-    /** 他要走了：收起还没点的按钮。 */
+    /** 他要走了：收起开着的交易界面。 */
     public static void close(ServerPlayer player, Mob seller) {
         RoadStalls.close(player, seller);
     }

@@ -5,7 +5,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Mob;
 
-/** 不坐店的商人：认实体标签，柜台对话和坐店的同一套。公开入口在 {@code api.TravellingStalls}。 */
+/** 不坐店的商人：认实体标签，交易界面和坐店的同一套。公开入口在 {@code api.TravellingStalls}。 */
 public final class RoadStalls {
     static final String STALL = "meridian_merchants.stall";
     private static final String DAY_TAG = "meridian_merchants.stall_day=";
@@ -25,7 +25,7 @@ public final class RoadStalls {
             seller.addTag(today);
             ShopGoods.restock(seller, kind.get(), TownShops.day(player.level()));
         }
-        MerchantsMod.COUNTER.greet(player, seller);
+        MerchantsMod.COUNTER.visit(player, seller);
         return trading(player, seller);
     }
 
@@ -35,7 +35,7 @@ public final class RoadStalls {
 
     public static void close(ServerPlayer player, Mob seller) {
         if (trading(player, seller)) {
-            MerchantsMod.COUNTER.leave(player);
+            MerchantsMod.COUNTER.leave(player, seller);
         }
     }
 

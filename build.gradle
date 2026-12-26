@@ -123,7 +123,7 @@ loom {
             runDir providers.gradleProperty('clienttestRunDir').getOrElse('build/clienttest')
             vmArg '-Dfabric.client.gametest'
             vmArg '-Dfabric.client.gametest.modid=meridian_merchants_clienttest'
-            // -PwaresTake=buy:<物品>,order:<登记名> 只录在铁匠那里买和定打；不给就照旧拍三家铺子。
+            // -PwaresTake=trade,buy:<物品>,order:<登记名> 只录在铁匠那里的交易界面（买、卖、钱不够）、买某件和定打；不给就照旧拍三家铺子。
             vmArg "-Dmeridian.merchants.waresTake=${providers.gradleProperty('waresTake').getOrElse('')}"
             programArgs '--width', '1280', '--height', '720'
         }
