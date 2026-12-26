@@ -54,6 +54,9 @@ final class SmithBench {
     /** 铁匠不敢动的：有主人心意在里头的旧物。 */
     static final TagKey<Item> DECLINES = TagKey.create(Registries.ITEM,
             Identifier.fromNamespaceAndPath(MerchantsMod.MOD_ID, "smith/declines"));
+    /** 店里没有、市面上也买不着的料：定打缺了它，铁匠说的是没处寻，不是叫人凑齐再来。 */
+    static final TagKey<Item> SCARCE = TagKey.create(Registries.ITEM,
+            Identifier.fromNamespaceAndPath(MerchantsMod.MOD_ID, "smith/scarce"));
     /** 正给客人干活：巡视不去改他的站姿。 */
     static final String AT_WORK = "meridian_merchants.at_work";
     static final String WHET_WORK = MobIdlePoses.TAG_PREFIX + "smith_whet";

@@ -1,6 +1,8 @@
 package dev.kizuna.meridian.merchants;
 
+import com.mojang.datafixers.util.Either;
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.Dynamic;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.kizuna.meridian.merchants.api.SmithOrders.Placed;
 import java.util.Comparator;
@@ -26,15 +28,17 @@ public final class OrderLedger extends SavedData {
             ItemStack.CODEC.fieldOf("goods").forGetter(Placed::goods),
             Codec.LONG.fieldOf("balance").forGetter(Placed::balance),
             Codec.LONG.fieldOf("ready").forGetter(Placed::ready)).apply(b, Placed::new));
-    static final Codec<OrderLedger> CODEC = ORDER.listOf()
-            .xmap(OrderLedger::new, ledger -> List.copyOf(ledger.orders.values()));
+    static final Codec<OrderLedger> CODEC = KeptEntries.codec(ORDER)
+            .xmap(OrderLedger::new, ledger -> KeptEntries.join(ledger.orders.values(), ledger.unread));
     static final SavedDataType<OrderLedger> TYPE = new SavedDataType<>(
             Identifier.parse("meridian_merchants:smith_orders_v1"), () -> new OrderLedger(List.of()), CODEC, null);
 
     private final Map<UUID, Placed> orders = new HashMap<>();
+    /** 读不出的几条，原样留着。 */
+    private final List<Dynamic<?>> unread;
 
-    private OrderLedger(List<Placed> saved) {
-        saved.forEach(order -> orders.put(order.id(), order));
+    private OrderLedger(List<Either<Placed, Dynamic<?>>> saved) {
+        unread = KeptEntries.split("铁匠铺定单账", saved, order -> orders.put(order.id(), order));
     }
 
     public static OrderLedger get(ServerLevel level) {

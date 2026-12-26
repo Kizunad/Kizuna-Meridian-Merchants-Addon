@@ -86,6 +86,7 @@
 - 磨一次算一次，和自己拿磨石磨共用生人那边的次数；次数满了只能回炉，回炉后耐久全满、次数从头算。
 - 铁匠拿着兵器走到柜台十二格内最近的铁砧前干活，磨好了客人在跟前就当面还，不在就回柜台等他来拿。没有铁砧就在柜台后头磨。手臂伤了、累了的铁匠慢些。
 - 交出去的兵器存在 `meridian_merchants:smith_jobs_v1`，记在铺子名下；铁匠手里那件只借外观。挨打、退档、换掌柜都不丢。
+- 手上有活时，走近的人只听他说一声，忙完再走近照常招呼；赎当、取定货这时候也办，别的买卖等他忙完。
 - 动作由 PA-Mobs 播：手势 `smith_take`、`smith_sight`、`smith_hand_back`，活计 `smith_whet`、`smith_reforge`。
 
 ## 加货
@@ -98,6 +99,9 @@
 | `meridian_merchants:wares/weapons/plain` / `common` / `fine` / `superior` | 兵器铺 | 40 / 160 / 600 / 1800 文 |
 | `meridian_merchants:wares/weapons/forged` / `forged_light` | 兵器铺：好兵器 / 弓和轻巧的 | 900 / 700 文 |
 | `meridian_merchants:wares/weapons/shields` / `bolts` | 兵器铺：藤牌一类 / 短箭，12 支一包 | 90 / 25 文 |
+| `meridian_merchants:wares/armour/escort/head` / `body` / `arms` / `legs` | 兵器铺：镖行穿的 | 25 / 60 / 35 / 40 文 |
+| `meridian_merchants:wares/armour/hide/head` / `body` / `arms` / `legs` | 兵器铺：皮甲 | 40 / 90 / 50 / 60 文 |
+| `meridian_merchants:wares/armour/iron/arms` / `legs` | 兵器铺：铁臂甲 / 缝铁的裙衬 | 150 / 180 文 |
 | `meridian_merchants:wares/books/manuals` / `readable` / `medical` | 书肆 | 800 / 120 / 300 文 |
 | `meridian_merchants:buys/herbs` / `scrap_iron` / `old_weapons` / `old_books` | 收货 | 3 / 2 / 12 / 5 文 |
 
@@ -105,8 +109,14 @@
 
 ## 定打
 
-铁匠接哪些定打由 `data/<命名空间>/smith_order/<名>.json` 登记：`smiths`（哪几位铁匠接）、`result`（成品）、`materials`（用料，`item` 和 `count`）、`wage`（工钱底价）、`deposit`（定钱百分之几，默认 50）、`days`（几日后取）。下定时收料、收定钱，给一张取货条子；到日子付尾款取货。单子记在铺子名下，不过期，换掌柜照认；条子丢了本人仍能取，条子给了别人别人也能取。别的仓要登记定打、下单、查单，用 `api/SmithOrders`。
+铁匠接哪些定打由 `data/<命名空间>/smith_order/<名>.json` 登记：`smiths`（哪几位铁匠接）、`result`（成品）、`materials`（用料，`item` 和 `count`）、`wage`（工钱底价）、`deposit`（定钱百分之几，默认 50）、`days`（几日后取）。下定时收料、收定钱，给一张取货条子；到日子付尾款取货。单子记在铺子名下，不过期，换掌柜照认；条子丢了本人仍能取，条子给了别人别人也能取。别的仓要登记定打、下单、查单，用 `api/SmithOrders`；要知道谁定了什么，听 `SmithOrders.COMMISSIONED`，下定本身本仓不记时间线。铜钱银两不能当料，写了的那份登记开服时跳过并记日志。店里没有、市面上也买不着的料写进标签 `meridian_merchants:smith/scarce`，缺了它铁匠会说没处寻。
+
+## 账和时间线
+
+当铺、磨刀、定打三本账逐条读：哪一条的物品撤了、改了名，那一条原样留在存档里并记一行错误，别的照常；物品回来了又认得出。
+
+当东西、赎回、取走定打的货，各记一笔时间线：`meridian_merchants:pawned`、`redeemed`、`order_collected`，附带 `item`（物品）和 `shop`（铺子）。平常买卖和磨刀不记。
 
 ## 验收
 
-GameTest（`src/gametest`）：五段品德在正、中、邪三类掌柜那里的报价和拒绝；买卖真扣钱、真给货；钱不够、没东西可卖；按游戏日补货、限量；同一天货价不变、存档编解码；旧按钮作废、点击包经 mixin 进来；掌柜入座站位和朝向；三类正式掌柜都坐饮马驿站、每档台词中英都有；当铺的当、赎、丢票、过期、换掌柜、存档；不坐店的商人照货单卖货；铁匠磨刀、回炉、不接的几样、挨打和换掌柜不丢兵器；定打的收料、定钱、尾款、丢条子、转手、名声坏了照样取货；驿站铁匠卖镖师、皮甲两套和铁臂甲、麻布衬；成包的货付一份钱拿一包；写了 `pick` 的标签每天只摆那么几样。
+GameTest（`src/gametest`）：五段品德在正、中、邪三类掌柜那里的报价和拒绝；买卖真扣钱、真给货；钱不够、没东西可卖；按游戏日补货、限量；同一天货价不变、存档编解码；旧按钮作废、点击包经 mixin 进来；掌柜入座站位和朝向；三类正式掌柜都坐饮马驿站、每档台词中英都有；当铺的当、赎、丢票、过期、换掌柜、存档；不坐店的商人照货单卖货；铁匠磨刀、回炉、不接的几样、挨打和换掌柜不丢兵器；定打的收料、定钱、尾款、丢条子、转手、名声坏了照样取货；驿站铁匠卖镖师、皮甲两套和铁臂甲、麻布衬；成包的货付一份钱拿一包；写了 `pick` 的标签每天只摆那么几样；重启后同一天再做同价的买卖照样扣钱；账里坏了一条不连累别的；当、赎、取货记进时间线；铁匠忙着时来的客人。

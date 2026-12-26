@@ -21,6 +21,7 @@
     "fabricloader": ">=0.20.1",
     "fabric-api": "*",
     "meridian_story": "*",
+    "meridian_timeline": "*",
     "meridian_currency": "*",
     "meridian_mob_inventory": "*",
     "meridian_wild_houses": "*",

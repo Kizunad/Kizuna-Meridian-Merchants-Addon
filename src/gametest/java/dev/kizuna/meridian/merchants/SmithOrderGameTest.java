@@ -6,6 +6,8 @@ import static dev.kizuna.meridian.merchants.ShopFixture.item;
 import com.mojang.serialization.JsonOps;
 import dev.kizuna.meridian.merchants.api.SmithOrders;
 import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.Identifier;
@@ -22,6 +24,19 @@ public final class SmithOrderGameTest {
     private static final int WAGE = 81;
     private static final int DEPOSIT = 41;
     private static final int MONEY = 200;
+    /** 听到的定打单；各条用例同时跑，按客人分开看。 */
+    private static final List<Heard> HEARD = new CopyOnWriteArrayList<>();
+
+    private record Heard(UUID player, UUID keeper, Identifier order, UUID placed) { }
+
+    static {
+        SmithOrders.COMMISSIONED.register((player, keeper, order, placed) ->
+                HEARD.add(new Heard(player.getUUID(), keeper.getUUID(), order.id(), placed.id())));
+    }
+
+    private static List<Heard> heard(ShopFixture f) {
+        return HEARD.stream().filter(heard -> heard.player().equals(f.player.getUUID())).toList();
+    }
 
     private static Item cash() {
         return item("meridian_currency:copper_cash");
@@ -75,6 +90,8 @@ public final class SmithOrderGameTest {
             test.assertTrue(f.carried(cash()) == MONEY - DEPOSIT && f.carried(OrderSlip.ITEM) == 1, "定钱或条子不对");
             var order = placed(f).getFirst();
             test.assertTrue(order.balance() == WAGE - DEPOSIT, "尾款不对：" + order.balance());
+            test.assertTrue(heard(f).equals(List.of(new Heard(f.player.getUUID(), f.keeper.getUUID(),
+                    Identifier.parse("meridian_merchants_gametest:a_helm"), order.id()))), "说定了没报出去：" + heard(f));
             long wait = order.ready() - SmithOrders.now(f.level);
             test.assertTrue(wait > TownShops.DAY && wait <= 2 * TownShops.DAY, "工期不对：" + wait);
             // 没到日子：取不走。
@@ -99,11 +116,19 @@ public final class SmithOrderGameTest {
             f.press(ShopCounter.COMMISSION);
             test.assertTrue(f.keys().contains(SAY + "missing") && f.carried(Items.IRON_INGOT) == IRON - 1
                     && f.carried(cash()) == MONEY && placed(f).isEmpty(), "料不够却动了东西");
+            // 皮子在测试里算没处寻的料：换一句话说。
+            f.carry(new ItemStack(Items.IRON_INGOT, IRON), copper(MONEY));
+            f.greet();
+            f.press(ShopCounter.ORDER);
+            f.press(ShopCounter.COMMISSION);
+            test.assertTrue(f.keys().contains(SAY + "scarce") && f.carried(Items.IRON_INGOT) == IRON
+                    && f.carried(cash()) == MONEY && placed(f).isEmpty(), "缺没处寻的料，话不对或动了东西");
             bring(f, IRON, DEPOSIT - 1);
             f.press(ShopCounter.ORDER);
             f.press(ShopCounter.COMMISSION);
             test.assertTrue(f.keys().contains(f.kind.key() + "broke") && f.carried(Items.IRON_INGOT) == IRON
                     && f.carried(cash()) == DEPOSIT - 1 && placed(f).isEmpty(), "定钱不够却动了东西");
+            test.assertTrue(heard(f).isEmpty(), "没说成也报了");
             // 尾款不够：货留在铺子里，条子还在。
             bring(f, IRON, DEPOSIT);
             f.press(ShopCounter.ORDER);
@@ -131,6 +156,13 @@ public final class SmithOrderGameTest {
             f.press(ShopCounter.OTHER);
             test.assertTrue(f.counter().wage(f.player.getUUID()) == WAGE, "翻完没回到头一样");
         }
+        test.succeed();
+    }
+
+    @GameTest
+    public void coinsAreNeverTakenAsMaterial(GameTestHelper test) {
+        var names = SmithOrders.at(SMITH).stream().map(order -> order.id().getPath()).toList();
+        test.assertTrue(names.equals(List.of("a_helm", "b_boots")), "拿铜钱当料的单子也登记上了：" + names);
         test.succeed();
     }
 

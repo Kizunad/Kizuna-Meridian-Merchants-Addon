@@ -1,0 +1,16 @@
+{
+  "smiths": [
+    "meridian_merchants_gametest:whetter"
+  ],
+  "result": {
+    "id": "minecraft:iron_boots"
+  },
+  "materials": [
+    {
+      "item": "meridian_currency:copper_cash",
+      "count": 5
+    }
+  ],
+  "wage": 40,
+  "days": 1
+}

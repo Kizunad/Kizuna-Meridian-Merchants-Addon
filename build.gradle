@@ -26,6 +26,9 @@ dependencies {
     // Kizuna 附属之间一律硬依赖，开发运行由完整装配装入同一批安装 JAR。
     compileOnly files(kizunaWorkspace.artifact('story', 'server', false),
             kizunaWorkspace.artifact('story', 'fabric', false),
+            kizunaWorkspace.artifact('timeline', 'shared', false),
+            kizunaWorkspace.artifact('timeline', 'server', false),
+            kizunaWorkspace.artifact('timeline', 'fabric', false),
             kizunaWorkspace.artifact('currency', '', false),
             kizunaWorkspace.artifact('mob-inventory', 'fabric', false),
             kizunaWorkspace.artifact('humanoid-threatening', 'server', false),
@@ -36,6 +39,8 @@ dependencies {
             kizunaWorkspace.artifact('players-animation-mobs', '', false),
             kizunaWorkspace.artifact('brewing', 'server', false),
             kizunaWorkspace.artifact('brewing', 'fabric', false))
+    // 时间线的条目是 protobuf 消息，编译时要看得见它的基类。
+    compileOnly libs.protobuf.java
     testImplementation libs.junit4
 }
 
@@ -65,6 +70,26 @@ sourceSets {
     clienttest {
         compileClasspath += main.compileClasspath + main.output
         runtimeClasspath += main.runtimeClasspath + main.output
+    }
+}
+
+// 只跑几个类：-PgametestClasses=PawnGameTest,SmithGameTest（简单类名，逗号隔开）。原版过滤只认一个通配式。
+def classPick = providers.gradleProperty('gametestClasses').getOrElse('')
+tasks.named('processGametestResources') {
+    inputs.property 'gametestClasses', classPick
+    doLast {
+        if (classPick) {
+            def metadata = new File(destinationDir, 'fabric.mod.json')
+            def document = new groovy.json.JsonSlurper().parse(metadata)
+            def wanted = classPick.split(',')*.trim() as Set
+            def picked = document.entrypoints['fabric-gametest'].findAll { wanted.contains(it.tokenize('.').last()) }
+            def missing = wanted - picked.collect { it.tokenize('.').last() }
+            if (missing) {
+                throw new GradleException('gametestClasses 里这些类不在入口表里：' + missing.join(', '))
+            }
+            document.entrypoints['fabric-gametest'] = picked
+            metadata.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(document))
+        }
     }
 }
 

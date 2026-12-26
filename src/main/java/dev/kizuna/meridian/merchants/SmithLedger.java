@@ -1,6 +1,8 @@
 package dev.kizuna.meridian.merchants;
 
+import com.mojang.datafixers.util.Either;
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.Dynamic;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -36,15 +38,17 @@ final class SmithLedger extends SavedData {
                 Codec.LONG.fieldOf("ready").forGetter(Job::ready)).apply(b, Job::new));
     }
 
-    static final Codec<SmithLedger> CODEC = Job.CODEC.listOf()
-            .xmap(SmithLedger::new, ledger -> List.copyOf(ledger.jobs.values()));
+    static final Codec<SmithLedger> CODEC = KeptEntries.codec(Job.CODEC)
+            .xmap(SmithLedger::new, ledger -> KeptEntries.join(ledger.jobs.values(), ledger.unread));
     static final SavedDataType<SmithLedger> TYPE = new SavedDataType<>(
             Identifier.parse("meridian_merchants:smith_jobs_v1"), () -> new SmithLedger(List.of()), CODEC, null);
 
     private final Map<UUID, Job> jobs = new HashMap<>();
+    /** 读不出的几条，原样留着。 */
+    private final List<Dynamic<?>> unread;
 
-    private SmithLedger(List<Job> saved) {
-        saved.forEach(job -> jobs.put(job.id(), job));
+    private SmithLedger(List<Either<Job, Dynamic<?>>> saved) {
+        unread = KeptEntries.split("铁匠代管兵器的账", saved, job -> jobs.put(job.id(), job));
     }
 
     static SmithLedger get(ServerLevel level) {

@@ -204,4 +204,47 @@ public final class SmithGameTest {
         }
         test.succeed();
     }
+
+    /** 铁匠忙着：来人只听一声「手上有活」，当天的招呼留着；有定货的照样取走；谈到一半的也先放下。 */
+    @GameTest(maxTicks = 100)
+    public void aBusySmithStillOwesYouAGreetingAndYourGoods(GameTestHelper test) {
+        try (var f = shop(test)) {
+            var id = f.player.getUUID();
+            var midway = new ShopCounter();
+            midway.greet(f.player, f.keeper);
+            hold(f, blade(f, 0), MONEY);
+            f.press(ShopCounter.WHET);
+            f.press(ShopCounter.ENTRUST);
+            test.assertTrue(midway.press(f.player, ShopCounter.WHET).isEmpty() && midway.step(id) == -1,
+                    "手上有活还接着谈");
+            // 换成一位刚走近的客人。
+            var counter = new ShopCounter();
+            long greetings = greetings(f);
+            long busy = f.keys().stream().filter((SMITH + "busy")::equals).count();
+            for (int i = 0; i < 3; i++) {
+                counter.tick(f.player);
+            }
+            test.assertTrue(greetings(f) == greetings
+                    && f.keys().stream().filter((SMITH + "busy")::equals).count() == busy + 1, "忙着时该恰好说一声：" + f.keys());
+            OrderLedger.get(f.level).take(key(f), id, new ItemStack(Items.IRON_HELMET), 5,
+                    dev.kizuna.meridian.merchants.api.SmithOrders.now(f.level));
+            counter.greet(f.player, f.keeper);
+            test.assertTrue(counter.press(f.player, ShopCounter.LOOK).isPresent(), "忙着还给看货");
+            test.assertTrue(counter.press(f.player, ShopCounter.COLLECT).isEmpty()
+                    && counter.press(f.player, ShopCounter.FETCH).isEmpty() && f.carried(Items.IRON_HELMET) == 1,
+                    "忙着就取不到定货");
+            test.assertTrue(MerchantsMod.BENCH.busy(f.keeper) && jobs(f).size() == 1, "取个货把手上的活弄没了");
+            test.assertTrue(counter.press(f.player, ShopCounter.LEAVE).isEmpty(), "走不开");
+            f.keeper.hurtServer((ServerLevel) f.keeper.level(), f.level.damageSources().generic(), 1);
+            test.assertFalse(MerchantsMod.BENCH.busy(f.keeper), "挨了打还没撂下活");
+            counter.tick(f.player);
+            counter.tick(f.player);
+            test.assertTrue(greetings(f) == greetings + 1, "忙完了没有正经招呼一次");
+        }
+        test.succeed();
+    }
+
+    private static long greetings(ShopFixture f) {
+        return f.keys().stream().filter(line -> line.startsWith(f.kind.key() + "greet.")).count();
+    }
 }

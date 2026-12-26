@@ -2,6 +2,7 @@ package dev.kizuna.meridian.merchants.api;
 
 import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
+import dev.kizuna.meridian.currency.CurrencyMod;
 import dev.kizuna.meridian.merchants.MerchantsMod;
 import dev.kizuna.meridian.merchants.OrderLedger;
 import java.io.IOException;
@@ -11,11 +12,15 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import net.fabricmc.fabric.api.event.Event;
+import net.fabricmc.fabric.api.event.EventFactory;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.RegistryOps;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import org.slf4j.LoggerFactory;
@@ -29,7 +34,21 @@ public final class SmithOrders {
     private static final String SUFFIX = ".json";
     private static volatile List<SmithOrder> orders = List.of();
 
+    /** 一张定打单说定了：定钱付了、料交了，条子也给了。 */
+    public static final Event<Commissioned> COMMISSIONED = EventFactory.createArrayBacked(Commissioned.class,
+            listeners -> (player, keeper, order, placed) -> {
+                for (var listener : listeners) {
+                    listener.commissioned(player, keeper, order, placed);
+                }
+            });
+
     private SmithOrders() { }
+
+    /** 听定打单的：谁、在哪位铁匠那里、定的哪一样、账上的哪一单。 */
+    @FunctionalInterface
+    public interface Commissioned {
+        void commissioned(ServerPlayer player, Mob keeper, SmithOrder order, Placed placed);
+    }
 
     /** 账上的一单。 */
     public record Placed(UUID id, String shop, UUID owner, ItemStack goods, long balance, long ready) {
@@ -47,13 +66,24 @@ public final class SmithOrders {
                     var id = Identifier.fromNamespaceAndPath(file.getNamespace(),
                             path.substring(DIRECTORY.length() + 1, path.length() - SUFFIX.length()));
                     try (Reader reader = resource.openAsReader()) {
-                        found.add(SmithOrder.codec(id).parse(ops, JsonParser.parseReader(reader)).getOrThrow());
+                        found.add(checked(SmithOrder.codec(id).parse(ops, JsonParser.parseReader(reader)).getOrThrow()));
                     } catch (IOException | RuntimeException broken) {
                         LoggerFactory.getLogger(MerchantsMod.MOD_ID).error("跳过写坏的定打登记 {}", file, broken);
                     }
                 });
         found.sort(Comparator.comparing(SmithOrder::id));
         orders = List.copyOf(found);
+    }
+
+    /** 铜钱银两不能当料：结账会把料一起花掉，也会找零多出料来。 */
+    private static SmithOrder checked(SmithOrder order) {
+        for (var coin : CurrencyMod.catalog().denominations()) {
+            if (order.materials().stream().anyMatch(material ->
+                    BuiltInRegistries.ITEM.getKey(material.item()).equals(coin.item()))) {
+                throw new IllegalArgumentException("定打 " + order.id() + " 拿钱当料：" + coin.item());
+            }
+        }
+        return order;
     }
 
     /** 这位铁匠接的，按登记名排，每次次序一样。 */

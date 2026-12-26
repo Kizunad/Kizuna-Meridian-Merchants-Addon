@@ -1,6 +1,8 @@
 package dev.kizuna.meridian.merchants;
 
+import com.mojang.datafixers.util.Either;
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.Dynamic;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -39,19 +41,22 @@ final class PawnLedger extends SavedData {
                 Codec.LONG.fieldOf("due").forGetter(Pledge::due)).apply(b, Pledge::new));
     }
 
-    private static final Codec<PawnLedger> CODEC = RecordCodecBuilder.create(b -> b.group(
-            Pledge.CODEC.listOf().fieldOf("pledges").forGetter(ledger -> List.copyOf(ledger.pledges.values())),
+    static final Codec<PawnLedger> CODEC = RecordCodecBuilder.create(b -> b.group(
+            KeptEntries.codec(Pledge.CODEC).fieldOf("pledges")
+                    .forGetter(ledger -> KeptEntries.join(ledger.pledges.values(), ledger.unread)),
             Codec.unboundedMap(Codec.STRING, Codec.INT).fieldOf("visits").forGetter(ledger -> Map.copyOf(ledger.visits)))
             .apply(b, PawnLedger::new));
     static final SavedDataType<PawnLedger> TYPE = new SavedDataType<>(
             Identifier.parse("meridian_merchants:pawns_v1"), () -> new PawnLedger(List.of(), Map.of()), CODEC, null);
 
     private final Map<UUID, Pledge> pledges = new HashMap<>();
+    /** 读不出的几条，原样留着。 */
+    private final List<Dynamic<?>> unread;
     /** 「铺子|玩家」当过几次；熟客看这个。 */
     private final Map<String, Integer> visits;
 
-    private PawnLedger(List<Pledge> saved, Map<String, Integer> visits) {
-        saved.forEach(pledge -> pledges.put(pledge.id(), pledge));
+    private PawnLedger(List<Either<Pledge, Dynamic<?>>> saved, Map<String, Integer> visits) {
+        unread = KeptEntries.split("当铺的账", saved, pledge -> pledges.put(pledge.id(), pledge));
         this.visits = new HashMap<>(visits);
     }
 
