@@ -31,8 +31,8 @@ final class ShopGoods {
 
     private ShopGoods() { }
 
-    /** 今天摆出的一样货：在货单摊开后的序号、样子（件数是今天摆的总件数）、一份的底价和一份几件。 */
-    record Lot(int index, ItemStack stack, int price, int pack) {
+    /** 今天摆出的一样货：在货单摊开后的序号、样子（件数是今天摆的总件数）、一份的底价、一份几件和算哪一档。 */
+    record Lot(int index, ItemStack stack, int price, int pack, String tier) {
         /** 客人买一份拿到手的。 */
         ItemStack bundle() {
             return stack.copyWithCount(pack);
@@ -42,7 +42,7 @@ final class ShopGoods {
     /** 摆着的一样货此刻还剩几份（背囊里同样的东西够凑几份）。 */
     record Listed(Lot lot, int left) { }
 
-    /** 今天摆哪几样：写了 {@code pick} 的那一项先抽出那么多样；货单摊开以后超过每日样数的，按商人和日子定的次序抽，抽中的按货单原顺序排。 */
+    /** 今天摆哪几样：写了 {@code pick} 的那一项先抽出那么多样；货单摊开以后超过每日样数的，按商人和日子定的次序抽（写了份额的照份额抽），抽中的按货单原顺序排。 */
     static List<Lot> today(MerchantKind kind, UUID merchant, long day) {
         long seed = merchant.getMostSignificantBits() ^ merchant.getLeastSignificantBits() ^ day * DAY_SALT;
         var all = new ArrayList<Lot>();
@@ -52,7 +52,7 @@ final class ShopGoods {
             var ware = kind.wares().get(entry);
             var lots = new ArrayList<Lot>();
             for (var stack : ware.expand()) {
-                lots.add(new Lot(index++, stack, ware.price(), ware.pack()));
+                lots.add(new Lot(index++, stack, ware.price(), ware.pack(), ware.tier()));
             }
             if (lots.size() > ware.pick()) {
                 Collections.shuffle(lots, new Random(seed + (entry + 1) * ENTRY_SALT));
@@ -66,9 +66,58 @@ final class ShopGoods {
         }
         var shuffled = new ArrayList<>(all);
         Collections.shuffle(shuffled, new Random(seed));
-        var picked = new ArrayList<>(shuffled.subList(0, kind.daily()));
+        var picked = draw(shuffled, kind.shares(), kind.daily());
         picked.sort(Comparator.comparingInt(Lot::index));
         return picked;
+    }
+
+    /**
+     * 照抽好的次序一样样往架上摆，摆满 {@code daily} 样。超了最多的先放一边；剩下的位子刚够补齐各份最少时，补不上份额的也放一边。
+     * 没写份额就是取前 {@code daily} 样。各档的货实在凑不满架子，再拿放一边的填，不留空位。
+     */
+    private static List<Lot> draw(List<Lot> order, List<MerchantKind.Share> shares, int daily) {
+        var picked = new ArrayList<Lot>();
+        var aside = new ArrayList<Lot>();
+        for (int next = 0; next < order.size() && picked.size() < daily; next++) {
+            var lot = order.get(next);
+            picked.add(lot);
+            if (!withinMost(picked, shares, lot)
+                    || owed(picked, order.subList(next + 1, order.size()), shares) > daily - picked.size()) {
+                picked.removeLast();
+                aside.add(lot);
+            }
+        }
+        picked.addAll(aside.subList(0, Math.min(aside.size(), daily - picked.size())));
+        return picked;
+    }
+
+    private static boolean withinMost(List<Lot> picked, List<MerchantKind.Share> shares, Lot added) {
+        return shares.stream().filter(share -> share.covers(added.tier()))
+                .allMatch(share -> count(picked, share) <= share.max());
+    }
+
+    /** 要补齐各份的最少，还得从剩下的货里拿几样。档少的份额先补，拿来的一样也算进别的份额；剩下的货不够补就只算够得着的。 */
+    private static int owed(List<Lot> picked, List<Lot> rest, List<MerchantKind.Share> shares) {
+        var filled = new ArrayList<>(picked);
+        var narrowFirst = shares.stream().sorted(Comparator.comparingInt(share -> share.tiers().size())).toList();
+        for (var share : narrowFirst) {
+            for (var lot : rest) {
+                if (count(filled, share) >= share.min()) {
+                    break;
+                }
+                if (share.covers(lot.tier()) && !filled.contains(lot)) {
+                    filled.add(lot);
+                    if (!withinMost(filled, shares, lot)) {
+                        filled.removeLast();
+                    }
+                }
+            }
+        }
+        return filled.size() - picked.size();
+    }
+
+    private static long count(List<Lot> lots, MerchantKind.Share share) {
+        return lots.stream().filter(lot -> share.covers(lot.tier())).count();
     }
 
     /** 开张：清空背囊，摆上今天的货，钱匣补到登记的文数。 */

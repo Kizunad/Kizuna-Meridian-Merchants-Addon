@@ -1,0 +1,14 @@
+{
+  "values": [
+    "#meridian_merchants:wares/armour/escort/head",
+    "#meridian_merchants:wares/armour/escort/body",
+    "#meridian_merchants:wares/armour/escort/arms",
+    "#meridian_merchants:wares/armour/escort/legs",
+    "#meridian_merchants:wares/armour/hide/head",
+    "#meridian_merchants:wares/armour/hide/body",
+    "#meridian_merchants:wares/armour/hide/arms",
+    "#meridian_merchants:wares/armour/hide/legs",
+    "#meridian_merchants:wares/armour/iron/arms",
+    "#meridian_merchants:wares/armour/iron/legs"
+  ]
+}

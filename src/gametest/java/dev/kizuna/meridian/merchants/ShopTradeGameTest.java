@@ -12,6 +12,8 @@ import static dev.kizuna.meridian.merchants.ShopFixture.item;
 import com.mojang.serialization.JsonOps;
 import dev.kizuna.meridian.currency.TradeRejected.Reason;
 import dev.kizuna.meridian.currency.TradeRejected;
+import dev.kizuna.meridian.merchants.api.KeeperMoods;
+import dev.kizuna.meridian.story.server.MerchantStanding.Tone;
 import java.util.Optional;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -168,6 +170,127 @@ public final class ShopTradeGameTest {
             // 谈完当回头看货：开的是交易界面，旧按钮跟着作废。
             f.press(ShopCounter.TRADE);
             test.assertTrue(f.trading() && f.step() == -1, "「买卖货物」没打开交易界面");
+        }
+        test.succeed();
+    }
+
+    // ---- 正式登记的三家铺子：右键掌柜直接开交易窗，不先进对话 ----
+
+    @GameTest
+    public void rightClickingTheApothecaryOpensTheTradeWindow(GameTestHelper test) {
+        opensOnRightClick(test, "apothecary");
+    }
+
+    @GameTest
+    public void rightClickingTheWeaponsmithOpensTheTradeWindow(GameTestHelper test) {
+        opensOnRightClick(test, "weaponsmith");
+    }
+
+    @GameTest
+    public void rightClickingTheBooksellerOpensTheTradeWindow(GameTestHelper test) {
+        opensOnRightClick(test, "bookseller");
+    }
+
+    private static void opensOnRightClick(GameTestHelper test, String shop) {
+        try (var f = new ShopFixture(test, net.minecraft.resources.Identifier.fromNamespaceAndPath(
+                MerchantsMod.MOD_ID, shop), 0)) {
+            test.assertFalse(f.trading(), shop + "：还没右键就开着界面");
+            var open = f.rightClick();
+            test.assertTrue(open.isPresent(), shop + "：右键掌柜没把交易界面发给客人，聊天框里是 " + f.keys());
+            test.assertTrue(f.trading(), shop + "：发了界面，服务端却没记着这桩买卖");
+            test.assertTrue(f.step() == -1, shop + "：右键以后进了对话框");
+            var shelf = f.view().stock().buy();
+            test.assertFalse(shelf.isEmpty(), shop + "：界面开了，一样货也没有");
+            test.assertTrue(shelf.stream().allMatch(row -> row.price().units() > 0), shop + "：有货没标价");
+        }
+        test.succeed();
+    }
+
+    private static final int CUT = 90;
+
+    /** 把掌柜今天的心情定死，讲过的价清掉。 */
+    private static void mood(ShopFixture f, Haggling.Mood mood) {
+        f.keeper.setAttached(Haggling.TODAY, new Haggling(TownShops.day(f.level), mood, java.util.Map.of()));
+    }
+
+    /** 右键开窗，对面包讲一次价（走真的包），返回掌柜答的那句的键；没答为空。 */
+    private static String haggle(ShopFixture f) {
+        var open = f.visit().orElseThrow();
+        int index = 0;
+        while (!open.stock().buy().get(index).goods().is(Items.BREAD)) {
+            index++;
+        }
+        f.connection.packets().clear();
+        new net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket(
+                new dev.kizuna.meridian.currency.TradeWire.Haggle(open.session(), open.stock().version(), index))
+                .handle(f.player.connection);
+        return f.connection.packets().stream()
+                .filter(net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket.class::isInstance)
+                .map(packet -> ((net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket) packet).payload())
+                .filter(dev.kizuna.meridian.currency.TradeWire.Reply.class::isInstance)
+                .map(dev.kizuna.meridian.currency.TradeWire.Reply.class::cast).findFirst().orElseThrow().remark()
+                .map(said -> ((TranslatableContents) said.getContents()).getKey()).orElse("");
+    }
+
+    @GameTest(maxTicks = 100)
+    public void aGoodMoodAlwaysGivesATenthOffOnceADay(GameTestHelper test) {
+        try (var f = new ShopFixture(test, ShopFixture.NEUTRAL, 0)) {
+            var cash = item("meridian_currency:copper_cash");
+            f.carry(copper(PURSE));
+            mood(f, Haggling.Mood.GOOD);
+            String said = haggle(f);
+            test.assertTrue(said.contains(".haggle.won."), "心情好没讲成：" + said);
+            f.visit();
+            test.assertTrue(f.price(BUY, Items.BREAD) == CUT, "讲成了价没降：" + f.price(BUY, Items.BREAD));
+            // 关了窗重开再讲，不算，价不接着降。
+            test.assertTrue(haggle(f).isEmpty(), "一天讲了两次");
+            f.visit();
+            f.buy(Items.BREAD);
+            test.assertTrue(f.carried(cash) == PURSE - CUT, "没按讲下来的价收钱：" + f.carried(cash));
+        }
+        test.succeed();
+    }
+
+    @GameTest(maxTicks = 100)
+    public void pushingASourKeeperLosesTheWareForTheDay(GameTestHelper test) {
+        try (var f = new ShopFixture(test, ShopFixture.NEUTRAL, 0)) {
+            f.carry(copper(PURSE));
+            mood(f, Haggling.Mood.SOUR);
+            String said = haggle(f);
+            test.assertTrue(said.contains(".haggle.blown."), "心情差硬讲没崩：" + said);
+            f.visit();
+            test.assertTrue(f.refused(BUY, Items.BREAD).reason() == Reason.GOODS, "讲崩了还卖");
+            test.assertTrue(f.carried(Items.BREAD) == 0 && f.stocked(Items.BREAD) == BREAD_STOCK, "讲崩了货动了");
+            // 别的客人照卖；存档读回来还记着。
+            var ops = f.level.registryAccess().createSerializationContext(JsonOps.INSTANCE);
+            var saved = Haggling.CODEC.encodeStart(ops, f.keeper.getAttached(Haggling.TODAY)).getOrThrow();
+            var back = Haggling.CODEC.parse(ops, saved).getOrThrow();
+            test.assertTrue(back.done().size() == 1 && back.outcome(java.util.UUID.randomUUID(), 0).isEmpty()
+                    && back.equals(f.keeper.getAttached(Haggling.TODAY)), "讲崩的记录存不住，或者连累了别人");
+            // 隔天作废。
+            test.assertTrue(Haggling.today(f.keeper, TownShops.day(f.level) + 1).done().isEmpty(), "隔天还不卖");
+        }
+        test.succeed();
+    }
+
+    @GameTest
+    public void standingDecidesOnOrdinaryDaysAndOnlyReadersSeeTheMood(GameTestHelper test) {
+        var even = Haggling.Mood.EVEN;
+        test.assertTrue(Haggling.settle(even, Tone.WARM, 99) == Haggling.Outcome.WON
+                && Haggling.settle(even, Tone.WARY, 0) == Haggling.Outcome.HELD
+                && Haggling.settle(Haggling.Mood.SOUR, Tone.KINDRED, 0) == Haggling.Outcome.HELD, "声望档没管用");
+        try (var f = new ShopFixture(test, ShopFixture.NEUTRAL, 0)) {
+            mood(f, Haggling.Mood.SOUR);
+            test.assertTrue(f.visit().orElseThrow().greeting().getSiblings().isEmpty(), "看不出神色的人看见了神色");
+            var reader = f.player.getUUID();
+            KeeperMoods.readBy(player -> player.getUUID().equals(reader));
+            try {
+                test.assertTrue(f.visit().orElseThrow().greeting().getSiblings().stream()
+                        .anyMatch(part -> part.getContents() instanceof TranslatableContents said
+                                && said.getKey().contains(".mood.sour.")), "看得出神色的人没看见");
+            } finally {
+                KeeperMoods.readBy(player -> false);
+            }
         }
         test.succeed();
     }

@@ -56,6 +56,7 @@ public final class MerchantsMod implements ModInitializer {
         PawnTicket.register();
         OrderSlip.register();
         BENCH.register();
+        Haggling.register();
         SmithDeeds.initialize();
         Successors.register();
         ServerLifecycleEvents.SERVER_STARTED.register(MerchantKinds::load);

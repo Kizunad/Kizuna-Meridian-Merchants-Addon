@@ -6,12 +6,12 @@
   "skin": "smith_keeper",
   "calm": "arms_folded",
   "wares": [
-    {"tag": "meridian_merchants:wares/weapons/plain", "price": 40},
-    {"tag": "meridian_merchants:wares/weapons/common", "price": 160},
-    {"tag": "meridian_merchants:wares/weapons/fine", "price": 600},
-    {"tag": "meridian_merchants:wares/weapons/forged_light", "price": 700},
-    {"tag": "meridian_merchants:wares/weapons/forged", "price": 900},
-    {"tag": "meridian_merchants:wares/weapons/superior", "price": 1800},
+    {"tag": "meridian_merchants:wares/weapons/plain", "price": 40, "tier": "plain"},
+    {"tag": "meridian_merchants:wares/weapons/common", "price": 160, "tier": "common"},
+    {"tag": "meridian_merchants:wares/weapons/fine", "price": 600, "tier": "fine"},
+    {"tag": "meridian_merchants:wares/weapons/forged_light", "price": 700, "tier": "forged_light"},
+    {"tag": "meridian_merchants:wares/weapons/forged", "price": 900, "tier": "forged"},
+    {"tag": "meridian_merchants:wares/weapons/superior", "price": 1800, "tier": "superior"},
     {"tag": "meridian_merchants:wares/weapons/manuals", "price": 800},
     {"tag": "meridian_merchants:wares/weapons/shields", "price": 90},
     {"tag": "meridian_merchants:wares/weapons/bolts", "price": 25, "count": 2, "pack": 12},
@@ -26,8 +26,31 @@
     {"tag": "meridian_merchants:wares/armour/iron/arms", "price": 150, "count": 1},
     {"tag": "meridian_merchants:wares/armour/iron/legs", "price": 180, "count": 1}
   ],
+  "shares": [
+    {"tiers": ["plain"], "max": 2},
+    {"tiers": ["common", "fine", "forged_light", "forged", "superior"], "min": 6},
+    {"tiers": ["fine", "forged_light", "forged", "superior"], "min": 1}
+  ],
   "buys": [
     {"tag": "meridian_merchants:buys/scrap_iron", "price": 2},
+    {"tiers": ["plain", "common", "fine", "forged_light", "forged", "superior"], "percent": 25},
     {"tag": "meridian_merchants:buys/old_weapons", "price": 12}
-  ]
+  ],
+  "remarks": [
+    {"tag": "meridian_merchants:remark/wood", "group": "wood"},
+    {"tag": "meridian_merchants:remark/arrow", "group": "arrow"},
+    {"tag": "meridian_merchants:remark/bow", "group": "bow"},
+    {"tag": "meridian_merchants:remark/armour", "group": "armour"},
+    {"tag": "meridian_merchants:remark/blunt", "group": "blunt"},
+    {"tag": "meridian_merchants:remark/edged", "group": "edged"}
+  ],
+  "secondhand": {
+    "floor": 30,
+    "worn": [
+      {"tag": "meridian_merchants:remark/wood", "group": "wood"},
+      {"tag": "meridian_merchants:remark/bow", "group": "bow"},
+      {"tag": "meridian_merchants:remark/blunt", "group": "blunt"},
+      {"tag": "meridian_merchants:remark/edged", "group": "edged"}
+    ]
+  }
 }

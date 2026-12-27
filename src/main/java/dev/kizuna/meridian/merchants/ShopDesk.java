@@ -5,6 +5,8 @@ import dev.kizuna.meridian.currency.Stall;
 import dev.kizuna.meridian.currency.TradeCounter;
 import dev.kizuna.meridian.currency.TradeRejected;
 import dev.kizuna.meridian.humanoid.fabric.HumanoidReactions;
+import dev.kizuna.meridian.merchants.api.KeeperMoods;
+import dev.kizuna.meridian.story.server.MerchantStanding.Verdict;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -20,14 +22,16 @@ import net.minecraft.world.item.ItemStack;
  * 一位客人眼前的一张交易界面：今天摆的货卖几文、他身上哪些东西掌柜肯收、各出几文，都是按声望算好的实价。
  * 钱货、找零、提示由货币仓的交易窗办；价钱随品德变，每回看货、成交前重算。
  */
-final class ShopDesk {
+final class ShopDesk implements Stall.Haggle {
+    private final ServerPlayer player;
     private final Mob keeper;
     private final MerchantKind kind;
     private final long day;
     /** 看着看着不做他生意了，或者隔了一日货换过了：收窗。 */
     private boolean closed;
 
-    private ShopDesk(Mob keeper, MerchantKind kind, long day) {
+    private ShopDesk(ServerPlayer player, Mob keeper, MerchantKind kind, long day) {
+        this.player = player;
         this.keeper = keeper;
         this.kind = kind;
         this.day = day;
@@ -36,13 +40,19 @@ final class ShopDesk {
     /** 打开界面；离得太远、人已经不在了就不开，返回假。 */
     static boolean open(ServerPlayer player, Mob keeper, MerchantKind kind, Component greeting,
                         List<Stall.Service> services) {
-        var desk = new ShopDesk(keeper, kind, TownShops.day(player.level()));
+        var desk = new ShopDesk(player, keeper, kind, TownShops.day(player.level()));
         var live = new Stall.Live(ShopCounter.WANDER, desk::wares);
         var stall = Stall.live(keeper.getUUID(), keeper, live, (viewer, actor) -> !desk.closed
                 && !MerchantsMod.BENCH.busy(keeper) && !HumanoidReactions.busy(keeper))
-                .with(new Stall.Counter(services, Optional.of(Component.translatable(kind.key() + "change"))));
+                .with(new Stall.Counter(services, Optional.of(Component.translatable(kind.key() + "change")),
+                        desk::remark, Optional.of(desk)).buying(desk.buying(player)));
+        var said = greeting;
+        if (KeeperMoods.readable(player)) {
+            var mood = Haggling.today(keeper, desk.day).mood();
+            said = greeting.copy().append(" ").append(Haggling.line("mood." + mood.getSerializedName(), keeper, desk.day));
+        }
         try {
-            TradeCounter.open(player, stall, greeting);
+            TradeCounter.open(player, stall, said);
             return true;
         } catch (TradeRejected away) {
             return false;
@@ -62,9 +72,12 @@ final class ShopDesk {
             return List.of();
         }
         var lines = new ArrayList<MerchantOffers.Line>();
+        var haggled = Haggling.today(keeper, day);
         for (var lot : ShopGoods.today(kind, keeper.getUUID(), day)) {
+            var outcome = haggled.outcome(player.getUUID(), lot.index());
+            boolean barred = outcome.equals(Optional.of(Haggling.Outcome.BLOWN));
             lines.add(new MerchantOffers.Line(row("ware/" + lot.index()), MerchantOffers.Page.BUY, lot.bundle(),
-                    ShopCounter.copper(verdict.ask(lot.price())), lot.stack().getCount() / lot.pack()));
+                    ShopCounter.copper(ask(verdict, lot, outcome)), barred ? 0 : lot.stack().getCount() / lot.pack()));
         }
         for (var offer : ShopGoods.offers(player, kind)) {
             var goods = offer.goods();
@@ -73,9 +86,82 @@ final class ShopDesk {
             var id = row("buys/" + item.getNamespace() + "/" + item.getPath() + "/"
                     + Integer.toHexString(ItemStack.hashItemAndComponents(goods)));
             lines.add(new MerchantOffers.Line(id, MerchantOffers.Page.SELL, goods,
-                    ShopCounter.copper(verdict.bid(offer.want().price())), Inventory.INVENTORY_SIZE * goods.getMaxStackSize()));
+                    ShopCounter.copper(bid(verdict, offer.want(), goods)), Inventory.INVENTORY_SIZE * goods.getMaxStackSize()));
         }
         return lines;
+    }
+
+    /** 这一份收几文；讲成了便宜一截，但不低过他自己收这件东西的价，免得倒手赚他的钱。 */
+    private long ask(Verdict verdict, ShopGoods.Lot lot, Optional<Haggling.Outcome> outcome) {
+        long ask = verdict.ask(lot.price());
+        if (!outcome.equals(Optional.of(Haggling.Outcome.WON))) {
+            return ask;
+        }
+        long floor = kind.buys().stream().filter(want -> want.wants(lot.stack())).findFirst()
+                .map(want -> verdict.bid(want.price()) * lot.pack()).orElse(0L);
+        return Math.min(ask, Math.max(floor, Haggling.cut(ask)));
+    }
+
+    private Optional<ShopGoods.Lot> lot(ItemStack goods) {
+        return ShopGoods.today(kind, keeper.getUUID(), day).stream()
+                .filter(lot -> ItemStack.isSameItemSameComponents(lot.stack(), goods)).findFirst();
+    }
+
+    private Optional<Haggling.Outcome> haggled(ItemStack goods) {
+        return lot(goods).flatMap(lot -> Haggling.today(keeper, day).outcome(player.getUUID(), lot.index()));
+    }
+
+    /** 一件一天讲一次；讲下来也便宜不了的（只值一文）不摆按钮。 */
+    @Override
+    public boolean open(ItemStack goods) {
+        var verdict = ShopCounter.judge(player, kind, keeper);
+        return verdict.serves() && haggled(goods).isEmpty() && lot(goods).filter(lot ->
+                ask(verdict, lot, Optional.of(Haggling.Outcome.WON)) < verdict.ask(lot.price())).isPresent();
+    }
+
+    @Override
+    public Component ask(ItemStack goods) {
+        var outcome = Haggling.ask(keeper, day, player.getUUID(), lot(goods).orElseThrow().index(),
+                ShopCounter.judge(player, kind, keeper).tone());
+        return Haggling.line("haggle." + outcome.getSerializedName(), keeper, day);
+    }
+
+    /** 收这一件给几文：磨损过的先折价，再看声望。 */
+    private long bid(Verdict verdict, MerchantKind.Want want, ItemStack goods) {
+        long worth = want.price();
+        return verdict.bid(kind.secondhand().map(rules -> rules.worth(worth, goods)).orElse(worth));
+    }
+
+    /** 收旧货时的两句话：磨损过半的为什么是这个价；哪天开张都付不起的，指他去别处。 */
+    private Stall.Buying buying(ServerPlayer player) {
+        return new Stall.Buying() {
+            @Override
+            public Optional<Component> note(ItemStack goods) {
+                return kind.secondhand().flatMap(rules -> rules.worn(goods))
+                        .map(group -> Component.translatable(kind.key() + "worn." + group));
+            }
+
+            @Override
+            public Optional<Component> noFunds(ItemStack goods) {
+                var verdict = ShopCounter.judge(player, kind, keeper);
+                if (kind.secondhand().isEmpty() || !verdict.serves()) {
+                    return Optional.empty();
+                }
+                return kind.buys().stream().filter(want -> want.wants(goods)).findFirst()
+                        .filter(want -> bid(verdict, want, goods) > kind.till())
+                        .map(want -> Component.translatable(kind.key() + "beyond"));
+            }
+        };
+    }
+
+    /** 客人点到这件货时说的话。同一天同一样货总是同一句，隔天、换一样再换。 */
+    private Optional<Component> remark(ItemStack goods) {
+        if (haggled(goods).equals(Optional.of(Haggling.Outcome.BLOWN))) {
+            return Optional.of(Haggling.line("haggle.barred", keeper, day));
+        }
+        var item = BuiltInRegistries.ITEM.getKey(goods.getItem());
+        int line = 1 + Math.floorMod((item + "/" + day).hashCode(), MerchantKind.Remark.LINES);
+        return kind.remark(goods).map(group -> Component.translatable(kind.key() + "remark." + group + "." + line));
     }
 
     private static Identifier row(String path) {

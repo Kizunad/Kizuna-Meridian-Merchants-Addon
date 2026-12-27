@@ -14,9 +14,11 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
@@ -25,6 +27,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -162,8 +165,18 @@ final class ShopFixture implements AutoCloseable {
     }
 
     private Optional<TradeWire.Open> visit(ShopCounter desk) {
+        return opens(() -> desk.visit(player, facing()));
+    }
+
+    /** 走右键人物的事件，不直接叫柜台：整合包里谁挂在这个事件上、排在谁前头，都算在内。 */
+    Optional<TradeWire.Open> rightClick() {
+        return opens(() -> UseEntityCallback.EVENT.invoker()
+                .interact(player, player.level(), InteractionHand.MAIN_HAND, facing(), null));
+    }
+
+    private Optional<TradeWire.Open> opens(Runnable act) {
         int before = opened().size();
-        desk.visit(player, facing());
+        act.run();
         var now = opened();
         return now.size() > before ? Optional.of(now.getLast()) : Optional.empty();
     }
@@ -257,6 +270,24 @@ final class ShopFixture implements AutoCloseable {
 
     void sell(Item goods) {
         confirm(quote(MerchantOffers.Page.SELL, goods, 1));
+    }
+
+    /** 走真实的包在卖货那页点一件，取窗里右栏写的那句话；没写就是空的。 */
+    Component told(Item goods) {
+        var view = view();
+        var rows = view.stock().sell();
+        int index = 0;
+        while (index < rows.size() && !rows.get(index).goods().is(goods)) {
+            index++;
+        }
+        test.assertTrue(index < rows.size(), "界面里没有 " + goods);
+        new ServerboundCustomPayloadPacket(new TradeWire.Pick(view.session(),
+                new MerchantService.Selection(view.version(), MerchantOffers.Page.SELL, index, 1, ++sequence)))
+                .handle(player.connection);
+        return connection.packets().stream().filter(ClientboundCustomPayloadPacket.class::isInstance)
+                .map(packet -> ((ClientboundCustomPayloadPacket) packet).payload())
+                .filter(TradeWire.Reply.class::isInstance).map(TradeWire.Reply.class::cast)
+                .filter(reply -> reply.sequence() == sequence).findFirst().orElseThrow().notice();
     }
 
     /** 这一笔该做不成，返回缘由。 */

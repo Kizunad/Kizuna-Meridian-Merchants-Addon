@@ -248,6 +248,12 @@ public final class ShopSeatGameTest {
         var en = lang("en_us");
         var skins = new java.util.HashSet<String>();
         var calms = new java.util.HashSet<String>();
+        for (var group : List.of("haggle.won", "haggle.held", "haggle.blown", "haggle.barred", "mood.good", "mood.even",
+                "mood.sour")) {
+            for (int line = 1; line <= Haggling.LINES; line++) {
+                need(test, zh, en, MerchantsMod.KEY + group + "." + line);
+            }
+        }
         for (var name : SHIPPED) {
             var kind = MerchantKinds.get(net.minecraft.resources.Identifier.fromNamespaceAndPath(MerchantsMod.MOD_ID, name))
                     .orElseThrow(() -> new IllegalStateException("没登记 " + name));
@@ -264,8 +270,47 @@ public final class ShopSeatGameTest {
             for (var suffix : List.of("name", "broke", "cannot", "change", "full", "poor", "leave")) {
                 need(test, zh, en, kind.key() + suffix);
             }
+            for (var remark : kind.remarks()) {
+                needLines(test, zh, en, kind, remark.group());
+            }
+            if (!kind.remarks().isEmpty()) {
+                needLines(test, zh, en, kind, MerchantKind.Remark.PLAIN);
+            }
+            kind.secondhand().ifPresent(rules -> {
+                need(test, zh, en, kind.key() + "beyond");
+                need(test, zh, en, kind.key() + "worn." + MerchantKind.Remark.PLAIN);
+                rules.groups().forEach(entry -> need(test, zh, en, kind.key() + "worn." + entry.group()));
+            });
             test.assertTrue(!ShopGoods.today(kind, java.util.UUID.randomUUID(), 0).isEmpty(), name + " 今天一样货也摆不出");
         }
+        test.succeed();
+    }
+
+    private static void needLines(GameTestHelper test, com.google.gson.JsonObject zh, com.google.gson.JsonObject en,
+                                  MerchantKind kind, String group) {
+        for (int line = 1; line <= MerchantKind.Remark.LINES; line++) {
+            need(test, zh, en, kind.key() + "remark." + group + "." + line);
+        }
+    }
+
+    @GameTest
+    public void theSmithSpeaksOfEachWareByItsKind(GameTestHelper test) {
+        var smith = MerchantKinds.get(net.minecraft.resources.Identifier.fromNamespaceAndPath(MerchantsMod.MOD_ID,
+                "weaponsmith")).orElseThrow();
+        var kinds = java.util.Map.of("minecraft:wooden_sword", "wood", "meridian_story:white_wax_staff", "wood",
+                "minecraft:arrow", "arrow", "minecraft:bow", "bow", "bs3d_gear:pi_jia_shen", "armour",
+                "minecraft:mace", "blunt", "minecraft:iron_sword", "edged", "meridian_story:ferry_upper_scroll", "plain");
+        kinds.forEach((id, group) -> {
+            var item = net.minecraft.core.registries.BuiltInRegistries.ITEM
+                    .getOptional(net.minecraft.resources.Identifier.parse(id)).orElseThrow();
+            var said = smith.remark(new net.minecraft.world.item.ItemStack(item));
+            test.assertTrue(said.equals(java.util.Optional.of(group)), id + " 该用 " + group + " 那组话，用了 " + said);
+        });
+        // 没备话的掌柜点什么都不说。
+        var books = MerchantKinds.get(net.minecraft.resources.Identifier.fromNamespaceAndPath(MerchantsMod.MOD_ID,
+                "bookseller")).orElseThrow();
+        test.assertTrue(books.remark(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.BOOK)).isEmpty(),
+                "书铺没备话却开了口");
         test.succeed();
     }
 
