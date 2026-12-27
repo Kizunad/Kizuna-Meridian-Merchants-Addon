@@ -130,11 +130,10 @@ final class ShopDesk implements Stall.Haggle {
 
     /** 收这一件给几文：磨损过的先折价，再看声望。 */
     private long bid(Verdict verdict, MerchantKind.Want want, ItemStack goods) {
-        long worth = want.price();
-        return verdict.bid(kind.secondhand().map(rules -> rules.worth(worth, goods)).orElse(worth));
+        return verdict.bid(kind.worth(want, goods));
     }
 
-    /** 收客人东西时的几句话：磨损过半的为什么是这个价；哪天开张都付不起的，指他去别处；不收的、今天收够了的说一声。 */
+    /** 收客人东西时的几句话：磨损过半的为什么是这个价；贵货付不出时指他去别处；不收的、今天收够了的说一声。收下的稀罕货记一笔。 */
     private Stall.Buying buying(ServerPlayer player) {
         return new Stall.Buying() {
             @Override
@@ -146,11 +145,11 @@ final class ShopDesk implements Stall.Haggle {
             @Override
             public Optional<Component> noFunds(ItemStack goods) {
                 var verdict = ShopCounter.judge(player, kind, keeper);
-                if (kind.secondhand().isEmpty() || !verdict.serves()) {
+                if (!verdict.serves()) {
                     return Optional.empty();
                 }
                 return kind.want(goods)
-                        .filter(want -> bid(verdict, want, goods) > kind.till())
+                        .filter(want -> kind.sendsOn(want, goods, bid(verdict, want, goods)))
                         .map(want -> Component.translatable(kind.key() + "beyond"));
             }
 
@@ -159,6 +158,13 @@ final class ShopDesk implements Stall.Haggle {
                 return kind.want(goods)
                         .filter(want -> ShopGoods.room(keeper, kind, day, new ShopGoods.Offer(goods, want)) == 0)
                         .map(want -> Component.translatable(kind.key() + (want.refused() ? "refuse" : "enough")));
+            }
+
+            @Override
+            public void bought(ItemStack goods) {
+                if (goods.is(ShopDeeds.TALKED_ABOUT)) {
+                    ShopDeeds.sold(player, keeper, kind, goods);
+                }
             }
         };
     }

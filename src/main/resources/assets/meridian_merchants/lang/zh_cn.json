@@ -212,6 +212,7 @@
   "merchant.meridian_merchants.smith.balance": "尾款：%s",
   "merchant.meridian_merchants.smith.fetched": "他收了钱，把条子扔进炉膛，将%s推到你跟前：「上身试试，哪里硌人再拿来敲。」",
   "merchant.meridian_merchants.smith.honour": "他没抬头：「别的不谈。你定的东西，钱付清了就拿走。」",
+  "timeline.meridian_merchants.deed.rare_sold": "前两天有人拿着%s进了铺子，掌柜当场收去了里屋。柜台外头看热闹的，到现在还在猜是哪儿得来的。",
   "item.meridian_merchants.order_slip": "取货条子",
   "item.meridian_merchants.order_slip.goods": "定打：%s",
   "item.meridian_merchants.order_slip.term": "下定后 %s 日取",

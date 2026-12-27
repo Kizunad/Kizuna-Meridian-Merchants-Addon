@@ -12,7 +12,7 @@
     {"tag": "meridian_merchants:wares/apothecary/dressings", "price": 25, "count": 4},
     {"stack": {"id": "meridian_brewing:brew_recipe", "components": {"meridian_brewing:recipe_kind": "bitter_yellow"}}, "price": 150},
     {"stack": {"id": "meridian_brewing:brew_recipe", "components": {"meridian_brewing:recipe_kind": "qi_gather"}}, "price": 200},
-    {"pill_formulas": ["tongbi", "runfei", "jianpi", "yanggan", "houji", "wenzu", "tieshou"], "price": 220, "pick": 2}
+    {"pill_formulas": ["tongbi", "runfei", "jianpi", "yanggan", "houji", "wenzu", "tieshou", "zhixue", "jiedu", "xiaofa", "bigu"], "price": 220, "pick": 2}
   ],
   "buys": [
     {"tag": "meridian_merchants:buys/herbs", "price": 3}

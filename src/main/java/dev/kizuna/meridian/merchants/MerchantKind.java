@@ -52,12 +52,13 @@ import net.minecraft.world.item.ItemStack;
  * @param remarks   客人点到哪种货说哪组话，排在前头的先认；空着就不说
  * @param secondhand 收磨损过的东西的规矩；为空就不看磨损，一律整价
  * @param patter    讲价时用哪一类铺子的话
+ * @param dear      一件的收价到几文算贵货：贵货柜上付不出时指条路（{@code beyond}）；为空就照 {@link Secondhand} 的说法
  */
 public record MerchantKind(Identifier id, Leaning leaning, Identifier settlement, String house, int daily, int till,
                            String skin, String calm, List<Ware> wares, List<Share> shares, List<Want> buys,
                            Optional<Pawn> pawn,
                            Optional<SmithRules> smith, List<Remark> remarks, Optional<Secondhand> secondhand,
-                           Patter patter) {
+                           Patter patter, Optional<Integer> dear) {
     /** 登记里没写 {@code post} 的不坐店，落在这个哪儿都没有的聚落名下。 */
     static final Identifier ROAD = Identifier.parse("meridian_merchants:road");
     /** 平和站姿名：PA-Mobs 按 {@code calm_<名>} 找剪辑，只用小写字母和下划线。 */
@@ -71,6 +72,9 @@ public record MerchantKind(Identifier id, Leaning leaning, Identifier settlement
         remarks = List.copyOf(remarks);
         if (daily <= 0 || till < 0) {
             throw new IllegalArgumentException("商人 " + id + " 的每日样数或钱匣不对");
+        }
+        if (dear.filter(price -> price <= 0).isPresent()) {
+            throw new IllegalArgumentException("商人 " + id + " 的贵货价钱要大于零：" + dear.get());
         }
         if (!StorySkins.known(skin)) {
             throw new IllegalArgumentException("商人 " + id + " 的皮肤剧情里没有: " + skin);
@@ -179,6 +183,20 @@ public record MerchantKind(Identifier id, Leaning leaning, Identifier settlement
         static final int LINES = 3;
         /** 哪组都没对上时用的话：不提材质和工艺。 */
         static final String PLAIN = "plain";
+    }
+
+    /** 收这一件的底价：讲究磨损的先折价，还没算声望。 */
+    long worth(Want want, ItemStack goods) {
+        return secondhand.map(rules -> rules.worth(want.price(), goods)).orElse((long) want.price());
+    }
+
+    /**
+     * 这一件柜上付不出时要不要指他去别处。登记了贵货价钱的，够贵就指；没登记的铁匠只在开张的钱匣都付不起时指。
+     *
+     * @param bid 按声望算好的实价
+     */
+    boolean sendsOn(Want want, ItemStack goods, long bid) {
+        return dear.map(price -> worth(want, goods) >= price).orElse(secondhand.isPresent() && bid > till);
     }
 
     /** 说这件货用哪组台词；这位掌柜没备话就为空。 */
@@ -332,7 +350,8 @@ public record MerchantKind(Identifier id, Leaning leaning, Identifier settlement
         }
         return new MerchantKind(id, leaning, settlement, house, daily, till, skin, calm, wares, shares,
                 buys(id, json, wares), pawn, smith, groups(json, "remarks"), secondhand,
-                Patter.of(GsonHelper.getAsString(json, "patter", Patter.GOODS.key)));
+                Patter.of(GsonHelper.getAsString(json, "patter", Patter.GOODS.key)),
+                json.has("dear") ? Optional.of(GsonHelper.getAsInt(json, "dear")) : Optional.empty());
     }
 
     private static List<Remark> groups(JsonObject json, String key) {

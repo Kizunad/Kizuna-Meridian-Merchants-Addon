@@ -77,6 +77,7 @@
 | `remarks` | 客人在界面里点到一样货时掌柜说的话，不写就不说：`tag` 认哪些货，`group` 用哪组台词（`remark.<组名>.1` 到 `.3`），排在前头的先认；哪组都没对上用 `plain` 组。新兵器把自己写进 `meridian_merchants:remark/` 下对应的标签（`edged` 有刃、`blunt` 钝器、`arrow` 箭矢、`wood` 木器、`bow` 弓弩、`armour` 护甲） |
 | `patter` | 讲价和神色用哪类铺子的话：`goods` 卖货的（默认）、`fare` 吃喝的摊和店、`lodging` 住店。话是共用的，键在 `merchant.meridian_merchants.haggle.<类>.`、`mood.<类>.` 下 |
 | `secondhand` | 收旧兵器的才写，不写就不看磨损、一律整价：`floor` 再破也按整价的百分之几算，`worn` 磨损过半时用哪组话（写法同 `remarks`，都没对上用 `plain`）。写了它要备台词 `worn.<组名>`（每组一句，显示在报价底下，短一点）和 `beyond`（这一件比 `till` 还贵时指条路，代替「对方的钱不够」） |
+| `dear` | 一件的收价到几文算贵货，不写就没有这一说。贵货柜上付不出时，掌柜说 `beyond` 那句指条路，不用通用的「对方的钱不够」；写了它要备台词 `beyond`。不写 `dear` 的铁匠照 `secondhand` 的规矩：开张的钱匣都付不起才指路 |
 
 台词键在 `merchant.<命名空间>.<名>.` 下：`name`、`greet.<品德段>`（`chivalrous`、`upright`、`neutral`、`crooked`、`ruthless`，五段都要写，写在交易界面上方，别太长）、`leave`、`change`（找不开零钱，交易界面和聊天框都用它，买和卖都说得通）；有当铺、磨刀、定打的还要写 `broke`（钱不够）、`cannot`（客人放不下）、`full`（掌柜自己放不下）、`poor`（掌柜没钱）。`show`、`quote.*`、`sold`、`want.*` 这些是以前聊天框买卖用的，现在不读了。
 
@@ -137,7 +138,7 @@
 
 当铺、磨刀、定打三本账逐条读：哪一条的物品撤了、改了名，那一条原样留在存档里并记一行错误，别的照常；物品回来了又认得出。
 
-当东西、赎回、取走定打的货，各记一笔时间线：`meridian_merchants:pawned`、`redeemed`、`order_collected`，附带 `item`（物品）和 `shop`（铺子）。平常买卖和磨刀不记。
+当东西、赎回、取走定打的货，各记一笔时间线：`meridian_merchants:pawned`、`redeemed`、`order_collected`，附带 `item`（物品）和 `shop`（铺子）。平常买卖和磨刀不记；只有卖掉物品标签 `meridian_merchants:talked_about` 圈住的稀罕货记一笔 `rare_sold`（轻重 1），隔 2 到 4 日，1024 格内有人说起。同一天在同一家卖同一样只记一回。标签在本仓是空的，出稀罕货的仓自己往里填，本仓不认它们。说起时用 `timeline.meridian_merchants.deed.rare_sold`，填上物品名；想给某样东西另写一句，键在后面接 `.<仓>.<物品>`，中英都写。
 
 每张定打单说定时记一笔 `meridian_forge:smith_commissioned`，附带 `item`、`shop`、`ordered_day`、`ready_day`。定的是军中制式的甲（铸造仓的标签 `meridian_forge:war_armour`：札甲、山文甲），另记一笔 `meridian_forge:war_armour_commissioned`，私造军甲：算没人知道，只有接活的铁匠在场，眼下只记，没有后果。两样事迹的类型 ID 用铸造仓的命名空间，数据在本仓。
 

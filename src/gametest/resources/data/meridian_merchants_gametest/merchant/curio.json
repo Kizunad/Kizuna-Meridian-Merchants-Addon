@@ -1,0 +1,16 @@
+{
+  "leaning": "neutral",
+  "post": {"settlement": "meridian_merchants_gametest:nowhere", "house": "counter"},
+  "daily": 1,
+  "till": 250,
+  "dear": 100,
+  "skin": "bookshop_master",
+  "calm": "sleeves",
+  "wares": [
+    {"stack": {"id": "minecraft:bread"}, "price": 6}
+  ],
+  "buys": [
+    {"tag": "meridian_merchants:talked_about", "price": 100},
+    {"tag": "minecraft:planks", "price": 60}
+  ]
+}

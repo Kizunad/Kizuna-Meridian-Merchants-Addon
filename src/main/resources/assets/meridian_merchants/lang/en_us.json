@@ -212,6 +212,7 @@
   "merchant.meridian_merchants.smith.balance": "Balance: %s",
   "merchant.meridian_merchants.smith.fetched": "He takes the money, tosses the slip into the forge and pushes %s across to you. \"Try it on. If it pinches, bring it back and I'll knock it out.\"",
   "merchant.meridian_merchants.smith.honour": "He doesn't look up. \"Nothing else to discuss. What you ordered is yours once it's paid for.\"",
+  "timeline.meridian_merchants.deed.rare_sold": "Someone walked into a shop the other day with %s to sell. The keeper took it straight to the back room, and folk are still guessing where it came from.",
   "item.meridian_merchants.order_slip": "Pick-up Slip",
   "item.meridian_merchants.order_slip.goods": "Ordered: %s",
   "item.meridian_merchants.order_slip.term": "Ready %s d after ordering",
