@@ -8,9 +8,11 @@ import java.util.UUID;
 import java.util.function.Predicate;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import org.lwjgl.glfw.GLFW;
 
@@ -26,13 +28,32 @@ public final class TradeHands {
                 .filter(TradeModule.class::isInstance).map(TradeModule.class::cast).findFirst().orElseThrow();
     }
 
-    /** 看着这个人按一下右键（真的鼠标键）。 */
+    /** 看着这个人按一下右键（真的鼠标键）。他会转身挪步，所以每刻重新对准，直到准星落在他身上。 */
     public void use(UUID actor) {
         ctx.waitFor(client -> client.gui.screen() == null && client.level.getEntity(actor) != null);
-        ctx.runOnClient(client -> client.player.lookAt(EntityAnchorArgument.Anchor.EYES,
-                client.level.getEntity(actor).getEyePosition()));
-        ctx.waitFor(client -> client.hitResult instanceof EntityHitResult hit && hit.getEntity().getUUID().equals(actor));
+        try {
+            ctx.waitFor(client -> {
+                if (client.hitResult instanceof EntityHitResult hit && hit.getEntity().getUUID().equals(actor)) {
+                    return true;
+                }
+                client.player.lookAt(EntityAnchorArgument.Anchor.EYES, client.level.getEntity(actor).getEyePosition());
+                return false;
+            });
+        } catch (AssertionError missed) {
+            throw new AssertionError(ctx.computeOnClient(client -> aim(client, actor)), missed);
+        }
         ctx.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_RIGHT);
+    }
+
+    /** 准星没落到人身上时，说清两边各站在哪、准星落在了什么上。 */
+    private static String aim(Minecraft client, UUID actor) {
+        var target = client.level.getEntity(actor);
+        var hit = client.hitResult;
+        String on = hit instanceof EntityHitResult other ? other.getEntity().toString()
+                : hit instanceof BlockHitResult block ? block.getType() + " " + client.level.getBlockState(block.getBlockPos())
+                        + " " + block.getBlockPos().toShortString() : "空";
+        return "准星没落在人身上：客人 " + client.player.position() + "，对方 "
+                + (target == null ? "不见了" : target.position()) + "，准星落在 " + on;
     }
 
     public boolean open() {

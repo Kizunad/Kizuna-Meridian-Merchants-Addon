@@ -97,6 +97,9 @@ dependencies {
     // 假玩家登录用工作区共用的内存连接。
     gametestImplementation files(kizunaWorkspace.artifact('technique', 'fabric', false).path
             .replace('.jar', '-test-fixtures.jar'))
+    // 实拍时在交易窗里点按钮，要认得背包界面仓的窗口和 owo 的控件；运行时由完整装配带上。
+    clienttestCompileOnly libs.owo
+    clienttestCompileOnly files(kizunaWorkspace.artifact('inventory-ui', '', false))
 }
 
 loom {
@@ -135,6 +138,17 @@ tasks.named('runClientGametest') {
         def directory = file(providers.gradleProperty('clienttestRunDir').getOrElse('build/clienttest'))
         directory.mkdirs()
         new File(directory, 'options.txt').text = 'onboardAccessibility:false\nlang:zh_cn\n'
+        // 新世界一进去会弹选择出身、抽签的界面，挡着看不见铺子，也点不了掌柜：都关掉。
+        def config = new File(directory, 'config')
+        config.mkdirs()
+        new File(config, 'meridian-origin.toml').text = 'selection = false\noffer_count = 3\ndisabled = []\n'
+        new File(config, 'meridian-technique-lots.toml').text = '''gift = false
+interval_days = 0
+max_charges = 2
+lots = 3
+grant = "learn"
+excluded_volumes = []
+'''
     }
 }
 

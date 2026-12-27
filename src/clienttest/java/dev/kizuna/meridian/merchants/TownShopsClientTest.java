@@ -49,6 +49,9 @@ public final class TownShopsClientTest implements FabricClientGameTest {
      */
     private static final int PURSE = 960;
     private static final double FRONT = 1.6;
+    /** 找柜前站位时，每次从掌柜正面偏开多少度，最多偏到他背后。 */
+    private static final int TURN_STEP = 15;
+    private static final int HALF_TURN = 180;
     /** 拍站姿时最多退到柜前多远，从头到脚进得了画面。屋子小就退到撞墙、出门前为止。 */
     private static final double STAND_BACK = 2.6;
     /** 往后退找机位时每步多远。 */
@@ -137,7 +140,8 @@ public final class TownShopsClientTest implements FabricClientGameTest {
             var player = server.getPlayerList().getPlayers().getFirst();
             player.setGameMode(GameType.SURVIVAL);
             purse(player);
-            face(player, keeper, FRONT, keeper.getEyeHeight());
+            var spot = counterSpot(player, keeper);
+            face(player, keeper, spot, keeper.getEyeHeight());
             return keeper.getUUID();
         });
         context.waitTicks(SETTLE);
@@ -182,7 +186,8 @@ public final class TownShopsClientTest implements FabricClientGameTest {
             var keeper = keeper(server, post, name);
             var player = server.getPlayerList().getPlayers().getFirst();
             player.getInventory().clearContent();
-            face(player, keeper, standBack(player, keeper), CHEST);
+            var look = Vec3.directionFromRotation(0, keeper.getYRot());
+            face(player, keeper, keeper.position().add(look.scale(standBack(player, keeper))), CHEST);
         });
         context.waitTicks(SETTLE);
         world.getConnection().waitForChunksRender();
@@ -224,10 +229,29 @@ public final class TownShopsClientTest implements FabricClientGameTest {
         return found.orElseThrow(() -> new AssertionError("没坐下的掌柜：" + name));
     }
 
-    /** 站到掌柜面前（他朝着的方向 distance 格），转过来看他离脚底 height 高的地方。 */
-    private static void face(ServerPlayer player, Mob keeper, double distance, double height) {
-        var look = Vec3.directionFromRotation(0, keeper.getYRot());
-        var spot = keeper.position().add(look.scale(distance));
+    /**
+     * 离掌柜 FRONT 格、人站得下、两边眼睛对得上的一处。掌柜会跟着客人转身，他眼下朝着的那边可能是柜台或墙，
+     * 所以从他正面起向两边一点点偏开找。
+     */
+    private static Vec3 counterSpot(ServerPlayer player, Mob keeper) {
+        var level = keeper.level();
+        for (int turn = 0; turn <= HALF_TURN; turn += TURN_STEP) {
+            for (int side : new int[] {turn, -turn}) {
+                var spot = keeper.position().add(Vec3.directionFromRotation(0, keeper.getYRot() + side).scale(FRONT));
+                var eyes = spot.add(0, player.getEyeHeight(), 0);
+                boolean room = level.noCollision(player, player.getDimensions(player.getPose()).makeBoundingBox(spot));
+                boolean sight = level.clip(new ClipContext(eyes, keeper.getEyePosition(), ClipContext.Block.OUTLINE,
+                        ClipContext.Fluid.NONE, player)).getType() == HitResult.Type.MISS;
+                if (room && sight) {
+                    return spot;
+                }
+            }
+        }
+        throw new AssertionError("掌柜四周没有站得下又看得见他的地方：" + keeper.position());
+    }
+
+    /** 站到 spot，转过来看掌柜离脚底 height 高的地方。 */
+    private static void face(ServerPlayer player, Mob keeper, Vec3 spot, double height) {
         var eyes = keeper.position().add(0, height, 0).subtract(spot.add(0, player.getEyeHeight(), 0));
         float yaw = (float) (Mth.atan2(eyes.z, eyes.x) * Mth.RAD_TO_DEG) - 90;
         float pitch = (float) -(Mth.atan2(eyes.y, eyes.horizontalDistance()) * Mth.RAD_TO_DEG);
