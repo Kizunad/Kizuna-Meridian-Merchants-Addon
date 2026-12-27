@@ -93,6 +93,40 @@ public final class PawnGameTest {
         test.succeed();
     }
 
+    /** 报了当价走开一趟：远处点了只说太远，走回来同一行照样当成；重新报过价的旧行、掌柜没了的行各说各的缘由。 */
+    @GameTest(maxTicks = 100)
+    public void steppingAwayKeepsTheQuote(GameTestHelper test) {
+        try (var f = new ShopFixture(test, PAWNER, 0)) {
+            f.carry();
+            var blade = blade(f);
+            f.player.getInventory().setItem(f.player.getInventory().getSelectedSlot(), blade.copy());
+            f.press(ShopCounter.PAWN);
+            var id = f.player.getUUID();
+            var session = f.keeper.getStringUUID();
+            var old = new ShopCounter.Selection(session, f.counter().step(id), ShopCounter.PAWN);
+            f.press(ShopCounter.PAWN);
+            test.assertTrue(says(f, old, "requoted"), "重新报过价，旧行没指向新行");
+            var quoted = new ShopCounter.Selection(session, f.counter().step(id), ShopCounter.PLEDGE);
+            var home = f.player.position();
+            f.player.setPos(home.add(0, ShopCounter.WANDER * 2, 0));
+            f.counter().tick(f.player);
+            test.assertTrue(says(f, quoted, "far") && pledges(f).isEmpty(), "走远了点当下，没说太远");
+            test.assertFalse(f.counter().talking(f.player, f.keeper), "人走开了，掌柜还当他正谈着");
+            f.player.setPos(home);
+            test.assertTrue(f.counter().choose(f.player, quoted).isEmpty() && pledges(f).size() == 1, "走回来同一行当不成");
+            var last = new ShopCounter.Selection(session, f.counter().step(id), ShopCounter.LEAVE);
+            f.keeper.discard();
+            test.assertTrue(says(f, last, "gone"), "掌柜没了，没说他不在");
+        }
+        test.succeed();
+    }
+
+    private static boolean says(ShopFixture f, ShopCounter.Selection click, String suffix) {
+        return f.counter().choose(f.player, click)
+                .filter(line -> line.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents text
+                        && text.getKey().equals(MerchantsMod.KEY + suffix)).isPresent();
+    }
+
     @GameTest(maxTicks = 100)
     public void withoutTheMoneyNothingMoves(GameTestHelper test) {
         try (var f = new ShopFixture(test, PAWNER, 0)) {

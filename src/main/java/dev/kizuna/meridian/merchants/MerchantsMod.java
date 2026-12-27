@@ -9,6 +9,7 @@ import dev.kizuna.meridian.story.fabric.StoryKillings;
 import java.util.Optional;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
@@ -77,6 +78,12 @@ public final class MerchantsMod implements ModInitializer {
                 }
                 shops.patrol(overworld, player);
                 COUNTER.tick(player);
+            }
+        });
+        ServerEntityEvents.ENTITY_UNLOAD.register((entity, level) -> {
+            var reason = entity.getRemovalReason();
+            if (reason != null && reason.shouldDestroy()) {
+                COUNTER.gone(entity.getUUID());
             }
         });
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> COUNTER.forget(handler.player.getUUID()));

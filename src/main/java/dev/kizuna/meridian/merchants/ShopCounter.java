@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -121,7 +122,12 @@ final class ShopCounter {
 
     private static final class Talk {
         final UUID keeper;
+        final Component name;
         final MerchantKind kind;
+        /** 走开过：不算正谈着，掌柜该干什么干什么；报过的价和按钮留着，走回来点了接着谈。 */
+        boolean wandered;
+        /** 掌柜没了或先走了。 */
+        boolean gone;
         long step;
         /** 这组按钮要成的那笔交易的号。流水账跨重启留着，号里不能有重启就归零的数；世界时间也会随回档倒回去。 */
         UUID deal;
@@ -139,8 +145,9 @@ final class ShopCounter {
         long wage;
         SmithOrders.Placed collecting;
 
-        Talk(UUID keeper, MerchantKind kind) {
-            this.keeper = keeper;
+        Talk(Mob keeper, MerchantKind kind) {
+            this.keeper = keeper.getUUID();
+            this.name = keeper.getDisplayName();
             this.kind = kind;
         }
     }
@@ -148,7 +155,8 @@ final class ShopCounter {
     /** 正要赎的那一笔；ticketed 是凭票，不凭票的是掌柜认得这张脸。 */
     private record Claim(PawnLedger.Pledge pledge, boolean ticketed, long cost) { }
 
-    private final Map<UUID, Talk> talks = new HashMap<>();
+    /** 每位客人和每位掌柜各谈各的，互不顶掉；最近谈的排在最后。 */
+    private final Map<UUID, LinkedHashMap<UUID, Talk>> talks = new HashMap<>();
     private long steps = 1;
     private final Map<UUID, Set<String>> greeted = new HashMap<>();
 
@@ -186,14 +194,40 @@ final class ShopCounter {
 
     // ---------- 走近与离开 ----------
 
+    private Talk with(UUID player, UUID keeper) {
+        return talks.getOrDefault(player, new LinkedHashMap<>()).get(keeper);
+    }
+
+    private Talk latest(UUID player) {
+        var last = talks.getOrDefault(player, new LinkedHashMap<>()).lastEntry();
+        return last == null ? null : last.getValue();
+    }
+
+    private void keep(ServerPlayer player, Talk talk) {
+        talks.computeIfAbsent(player.getUUID(), ignored -> new LinkedHashMap<>()).putLast(talk.keeper, talk);
+    }
+
+    private void drop(ServerPlayer player, UUID keeper) {
+        var own = talks.get(player.getUUID());
+        if (own != null) {
+            own.remove(keeper);
+        }
+    }
+
+    /** 掌柜死了或被清走：谈着的都说清他不在了。 */
+    void gone(UUID keeper) {
+        for (var own : talks.values()) {
+            var talk = own.get(keeper);
+            if (talk != null) {
+                talk.gone = true;
+            }
+        }
+    }
+
     /** 每秒看一眼：走远了就算离开柜台；走近哪位掌柜，今天头一回就招呼。 */
     void tick(ServerPlayer player) {
-        var talk = talks.get(player.getUUID());
-        if (talk != null) {
-            var keeper = keeper(player, talk);
-            if (keeper == null) {
-                talks.remove(player.getUUID());
-            }
+        for (var talk : talks.getOrDefault(player.getUUID(), new LinkedHashMap<>()).values()) {
+            talk.wandered |= keeper(player, talk) == null;
         }
         var level = player.level();
         var nearby = level.getEntitiesOfClass(Mob.class, new AABB(player.blockPosition()).inflate(GREET),
@@ -249,14 +283,17 @@ final class ShopCounter {
                 PawnLedger.shop(home.settlement(), home.kind())));
         var verdict = judge(player, kind.get(), keeper);
         String greeting = "greet." + verdict.band().key;
-        talks.remove(player.getUUID());
-        var talk = new Talk(keeper.getUUID(), kind.get());
+        if (trade || !verdict.serves()) {
+            // 只是走近招呼一声的，不动谈到一半的那桩。
+            drop(player, keeper.getUUID());
+        }
+        var talk = new Talk(keeper, kind.get());
         boolean owed = claim(player, talk, keeper, verdict).isPresent();
         boolean ordered = !placed(player, keeper).isEmpty();
         if (!verdict.serves()) {
             say(player, kind.get(), greeting);
             if (owed || ordered) {
-                talks.put(player.getUUID(), talk);
+                keep(player, talk);
                 if (owed) {
                     pawnSay(player, "honour");
                 } else {
@@ -300,11 +337,11 @@ final class ShopCounter {
     /** 客人在界面上点了定打、当东西这类按钮：界面已经关了，从这一步起在对话框里谈。 */
     private void begin(ServerPlayer player, Mob keeper, int action) {
         TownShops.kind(keeper).ifPresent(kind -> {
-            var talk = new Talk(keeper.getUUID(), kind);
+            var talk = new Talk(keeper, kind);
             talk.step = ++steps;
             talk.deal = UUID.randomUUID();
             talk.offered = Set.of(action);
-            talks.put(player.getUUID(), talk);
+            keep(player, talk);
             choose(player, new Selection(keeper.getUUID().toString(), talk.step, action))
                     .ifPresent(line -> player.sendSystemMessage(line.copy().withStyle(ChatFormatting.GRAY)));
         });
@@ -313,8 +350,8 @@ final class ShopCounter {
     /** 手上有别人的活：买卖等他回了柜台再谈，赎当、取定货照办。 */
     private void defer(ServerPlayer player, MerchantKind kind, Mob keeper) {
         SmithBench.say(player, "busy");
-        talks.remove(player.getUUID());
-        var talk = new Talk(keeper.getUUID(), kind);
+        drop(player, keeper.getUUID());
+        var talk = new Talk(keeper, kind);
         var actions = new ArrayList<Integer>();
         if (claim(player, talk, keeper, judge(player, kind, keeper)).isPresent()) {
             actions.add(REDEEM);
@@ -326,7 +363,7 @@ final class ShopCounter {
             return;
         }
         actions.add(LEAVE);
-        talks.put(player.getUUID(), talk);
+        keep(player, talk);
         offer(player, talk, actions.stream().mapToInt(Integer::intValue).toArray());
     }
 
@@ -340,14 +377,17 @@ final class ShopCounter {
         if (TradeCounter.trading(player, keeper)) {
             return true;
         }
-        var talk = talks.get(player.getUUID());
-        return talk != null && talk.keeper.equals(keeper.getUUID()) && keeper(player, talk) != null;
+        var talk = with(player.getUUID(), keeper.getUUID());
+        return talk != null && !talk.wandered && !talk.gone && keeper(player, talk) != null;
     }
 
     /** 掌柜先走了：旧按钮作废，界面收起。 */
     void leave(ServerPlayer player, Mob keeper) {
         TradeCounter.dismiss(player, keeper);
-        talks.remove(player.getUUID());
+        var talk = with(player.getUUID(), keeper.getUUID());
+        if (talk != null) {
+            talk.gone = true;
+        }
     }
 
     // ---------- 点选 ----------
@@ -365,20 +405,30 @@ final class ShopCounter {
 
     /** 一次点选：返回空表示这一步已经办了、话也说了；返回一句话表示这一步不成。 */
     Optional<Component> choose(ServerPlayer player, Selection choice) {
-        var talk = talks.get(player.getUUID());
-        if (talk == null || talk.step != choice.revision() || !talk.keeper.toString().equals(choice.session())
-                || !talk.offered.contains(choice.option())) {
+        var talk = talks.getOrDefault(player.getUUID(), new LinkedHashMap<>()).values().stream()
+                .filter(open -> open.keeper.toString().equals(choice.session())).findFirst().orElse(null);
+        if (talk == null || choice.revision() > talk.step) {
+            return Optional.of(Component.translatable(EXPIRED));
+        }
+        if (talk.gone) {
+            return Optional.of(Component.translatable(MerchantsMod.KEY + "gone", talk.name));
+        }
+        if (choice.revision() < talk.step) {
+            return Optional.of(Component.translatable(MerchantsMod.KEY + "requoted"));
+        }
+        if (!talk.offered.contains(choice.option())) {
             return Optional.of(Component.translatable(EXPIRED));
         }
         var keeper = keeper(player, talk);
         if (keeper == null) {
-            talks.remove(player.getUUID());
-            return Optional.of(Component.translatable(EXPIRED));
+            // 走开了点一下不算数，也不丢掉谈到一半的：走回柜台前再点照样成立。
+            return Optional.of(Component.translatable(MerchantsMod.KEY + "far", talk.name));
         }
+        talk.wandered = false;
         // 两次点选之间品德可能变了（刚做了一件事），每一步都重新看一眼。
         var verdict = judge(player, talk.kind, keeper);
         if (!verdict.serves() && !HONOURED.contains(choice.option())) {
-            talks.remove(player.getUUID());
+            drop(player, talk.keeper);
             say(player, talk.kind, "greet." + verdict.band().key);
             return Optional.empty();
         }
@@ -404,7 +454,7 @@ final class ShopCounter {
             case COLLECT -> collect(player, talk, keeper, verdict);
             case FETCH -> fetch(player, talk, keeper, verdict);
             case LEAVE -> {
-                talks.remove(player.getUUID());
+                drop(player, talk.keeper);
                 say(player, talk.kind, "leave");
             }
             default -> {
@@ -467,7 +517,7 @@ final class ShopCounter {
         // 结账可能重排背包，再取一次手里那把。
         var blade = player.getMainHandItem().copy();
         player.getInventory().setItem(player.getInventory().getSelectedSlot(), ItemStack.EMPTY);
-        talks.remove(player.getUUID());
+        drop(player, talk.keeper);
         SmithBench.say(player, reforge ? "take_reforge" : "take_whet", blade.getHoverName());
         MerchantsMod.BENCH.begin(player, keeper, shop.get(), talk.kind.smith().orElseThrow(), blade, reforge);
     }
@@ -934,48 +984,48 @@ final class ShopCounter {
 
     /** 这位客人眼下这组按钮的序号；没在柜台前说话时为 -1。 */
     long step(UUID player) {
-        var talk = talks.get(player);
+        var talk = latest(player);
         return talk == null ? -1 : talk.step;
     }
 
     /** 眼下开出的当价；没在谈当为 0。 */
     long loan(UUID player) {
-        var talk = talks.get(player);
+        var talk = latest(player);
         return talk == null || talk.pledge.isEmpty() ? 0 : talk.loan;
     }
 
     /** 眼下开出的磨刀工钱；没在谈为 0。 */
     long fee(UUID player) {
-        var talk = talks.get(player);
+        var talk = latest(player);
         return talk == null || talk.blade.isEmpty() ? 0 : talk.fee;
     }
 
     /** 眼下谈着的定打工钱；没在谈为 0。 */
     long wage(UUID player) {
-        var talk = talks.get(player);
+        var talk = latest(player);
         return talk == null || talk.order == null ? 0 : talk.wage;
     }
 
     /** 眼下谈着的是哪一样定打；没在谈为空。 */
     Optional<Identifier> proposed(UUID player) {
-        return Optional.ofNullable(talks.get(player)).map(talk -> talk.order).map(SmithOrder::id);
+        return Optional.ofNullable(latest(player)).map(talk -> talk.order).map(SmithOrder::id);
     }
 
     /** 眼下要赎的那一笔要几文；没在谈赎为 0。 */
     long cost(UUID player) {
-        var talk = talks.get(player);
+        var talk = latest(player);
         return talk == null || talk.claim == null ? 0 : talk.claim.cost();
     }
 
     /** 眼下这组按钮里有没有这个动作。 */
     boolean offers(UUID player, int action) {
-        var talk = talks.get(player);
+        var talk = latest(player);
         return talk != null && talk.offered.contains(action);
     }
 
     /** 测试用：替这位客人点下当前这组按钮里的某个动作。 */
     Optional<Component> press(ServerPlayer player, int action) {
-        var talk = talks.get(player.getUUID());
+        var talk = latest(player.getUUID());
         String session = talk == null ? new UUID(0, 0).toString() : talk.keeper.toString();
         return choose(player, new Selection(session, step(player.getUUID()), action));
     }
