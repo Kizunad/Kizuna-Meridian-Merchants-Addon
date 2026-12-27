@@ -14,6 +14,8 @@
       "dev.kizuna.meridian.merchants.SmithWearGameTest",
       "dev.kizuna.meridian.merchants.SmithOrderGameTest",
       "dev.kizuna.meridian.merchants.WarePickGameTest",
+      "dev.kizuna.meridian.merchants.KeptScrollGameTest",
+      "dev.kizuna.meridian.merchants.PillFormulaWaresGameTest",
       "dev.kizuna.meridian.merchants.PostSmithWaresGameTest",
       "dev.kizuna.meridian.merchants.StationKeepersGameTest",
       "dev.kizuna.meridian.merchants.ShopRestartGameTest",

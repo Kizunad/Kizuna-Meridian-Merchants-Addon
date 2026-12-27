@@ -15,6 +15,7 @@ import dev.kizuna.meridian.story.server.MerchantStanding;
 import dev.kizuna.meridian.story.server.MerchantStanding.Reputation;
 import dev.kizuna.meridian.story.server.MerchantStanding.Verdict;
 import dev.kizuna.meridian.story.server.WuxiaRules.Band;
+import dev.kizuna.meridian.timeline.fabric.Timeline;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -85,6 +86,8 @@ final class ShopCounter {
     static final int VILLAGE = 48;
     private static final int UUID_LENGTH = 36;
     private static final Identifier COPPER = Identifier.parse("meridian_currency:copper");
+    /** 剧情记的杀掌柜那一笔，在事迹账里的种类。 */
+    static final String KEEPER_KILLED = "meridian_story:" + MerchantsMod.SLAIN_KEEPER;
     private static final String ECHO = MerchantsMod.KEY + "echo";
     /** 招呼记录的后缀：来时他手上有活，只说过一声。 */
     private static final String BUSY = "/busy";
@@ -283,6 +286,13 @@ final class ShopCounter {
                 PawnLedger.shop(home.settlement(), home.kind())));
         var verdict = judge(player, kind.get(), keeper);
         String greeting = "greet." + verdict.band().key;
+        // 界面里另有一处写招呼；不开界面的在聊天框里说。
+        if (!trade || !verdict.serves()) {
+            say(player, kind.get(), greeting);
+        }
+        if (remembersPredecessor(player, keeper)) {
+            say(player, kind.get(), "successor.predecessor");
+        }
         if (trade || !verdict.serves()) {
             // 只是走近招呼一声的，不动谈到一半的那桩。
             drop(player, keeper.getUUID());
@@ -291,7 +301,6 @@ final class ShopCounter {
         boolean owed = claim(player, talk, keeper, verdict).isPresent();
         boolean ordered = !placed(player, keeper).isEmpty();
         if (!verdict.serves()) {
-            say(player, kind.get(), greeting);
             if (owed || ordered) {
                 keep(player, talk);
                 if (owed) {
@@ -304,7 +313,6 @@ final class ShopCounter {
             return;
         }
         if (!trade) {
-            say(player, kind.get(), greeting);
             return;
         }
         var actions = new ArrayList<Integer>();
@@ -388,6 +396,15 @@ final class ShopCounter {
         if (talk != null) {
             talk.gone = true;
         }
+    }
+
+    /** 接手的掌柜头一回见到杀了前任的人：招呼完提一句，只提这一回。 */
+    private static boolean remembersPredecessor(ServerPlayer player, Mob keeper) {
+        var server = player.level().getServer();
+        return TownShops.get(player.level()).predecessor(keeper.getUUID()).map(UUID::toString)
+                .filter(dead -> Timeline.deedsOf(server, player.getUUID()).stream().anyMatch(deed -> deed.getKnown()
+                        && deed.getType().equals(KEEPER_KILLED) && deed.getTarget().equals(dead)))
+                .filter(dead -> Timeline.once(server, "merchants/" + dead + "/mentioned/" + player.getUUID())).isPresent();
     }
 
     // ---------- 点选 ----------

@@ -96,7 +96,9 @@ tasks.named('processGametestResources') {
 dependencies {
     // 假玩家登录用工作区共用的内存连接。
     gametestImplementation files(kizunaWorkspace.artifact('technique', 'fabric', false).path
-            .replace('.jar', '-test-fixtures.jar'))
+            .replace('.jar', '-test-fixtures.jar'),
+            kizunaWorkspace.artifact('technique', 'server', false),
+            kizunaWorkspace.artifact('technique', 'fabric', false))
     // 实拍时在交易窗里点按钮，要认得背包界面仓的窗口和 owo 的控件；运行时由完整装配带上。
     clienttestCompileOnly libs.owo
     clienttestCompileOnly files(kizunaWorkspace.artifact('inventory-ui', '', false))

@@ -15,7 +15,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 
 /**
@@ -49,8 +48,9 @@ final class ShopDesk implements Stall.Haggle {
         var said = greeting;
         if (KeeperMoods.readable(player)) {
             var mood = Haggling.today(keeper, desk.day).mood();
-            said = greeting.copy().append(" ").append(Haggling.line("mood." + mood.getSerializedName(), keeper, desk.day));
+            said = greeting.copy().append(" ").append(Haggling.line(kind, "mood", mood.getSerializedName(), keeper, desk.day));
         }
+        KeptScroll.prepare(player, keeper, kind);
         try {
             TradeCounter.open(player, stall, said);
             return true;
@@ -79,6 +79,8 @@ final class ShopDesk implements Stall.Haggle {
             lines.add(new MerchantOffers.Line(row("ware/" + lot.index()), MerchantOffers.Page.BUY, lot.bundle(),
                     ShopCounter.copper(ask(verdict, lot, outcome)), barred ? 0 : lot.stack().getCount() / lot.pack()));
         }
+        KeptScroll.price(player, kind).ifPresent(price -> lines.add(new MerchantOffers.Line(row("kept/middle_jiao"),
+                MerchantOffers.Page.BUY, KeptScroll.stack(), ShopCounter.copper(verdict.ask(price)), 1)));
         for (var offer : ShopGoods.offers(player, kind)) {
             var goods = offer.goods();
             // 行号跟着东西走，不跟格子走：客人整理背包、卖掉几件，选中的还是这一样。
@@ -86,7 +88,7 @@ final class ShopDesk implements Stall.Haggle {
             var id = row("buys/" + item.getNamespace() + "/" + item.getPath() + "/"
                     + Integer.toHexString(ItemStack.hashItemAndComponents(goods)));
             lines.add(new MerchantOffers.Line(id, MerchantOffers.Page.SELL, goods,
-                    ShopCounter.copper(bid(verdict, offer.want(), goods)), Inventory.INVENTORY_SIZE * goods.getMaxStackSize()));
+                    ShopCounter.copper(bid(verdict, offer.want(), goods)), ShopGoods.room(keeper, kind, day, offer)));
         }
         return lines;
     }
@@ -97,7 +99,7 @@ final class ShopDesk implements Stall.Haggle {
         if (!outcome.equals(Optional.of(Haggling.Outcome.WON))) {
             return ask;
         }
-        long floor = kind.buys().stream().filter(want -> want.wants(lot.stack())).findFirst()
+        long floor = kind.want(lot.stack())
                 .map(want -> verdict.bid(want.price()) * lot.pack()).orElse(0L);
         return Math.min(ask, Math.max(floor, Haggling.cut(ask)));
     }
@@ -123,7 +125,7 @@ final class ShopDesk implements Stall.Haggle {
     public Component ask(ItemStack goods) {
         var outcome = Haggling.ask(keeper, day, player.getUUID(), lot(goods).orElseThrow().index(),
                 ShopCounter.judge(player, kind, keeper).tone());
-        return Haggling.line("haggle." + outcome.getSerializedName(), keeper, day);
+        return Haggling.line(kind, "haggle", outcome.getSerializedName(), keeper, day);
     }
 
     /** 收这一件给几文：磨损过的先折价，再看声望。 */
@@ -132,7 +134,7 @@ final class ShopDesk implements Stall.Haggle {
         return verdict.bid(kind.secondhand().map(rules -> rules.worth(worth, goods)).orElse(worth));
     }
 
-    /** 收旧货时的两句话：磨损过半的为什么是这个价；哪天开张都付不起的，指他去别处。 */
+    /** 收客人东西时的几句话：磨损过半的为什么是这个价；哪天开张都付不起的，指他去别处；不收的、今天收够了的说一声。 */
     private Stall.Buying buying(ServerPlayer player) {
         return new Stall.Buying() {
             @Override
@@ -147,9 +149,16 @@ final class ShopDesk implements Stall.Haggle {
                 if (kind.secondhand().isEmpty() || !verdict.serves()) {
                     return Optional.empty();
                 }
-                return kind.buys().stream().filter(want -> want.wants(goods)).findFirst()
+                return kind.want(goods)
                         .filter(want -> bid(verdict, want, goods) > kind.till())
                         .map(want -> Component.translatable(kind.key() + "beyond"));
+            }
+
+            @Override
+            public Optional<Component> declines(ItemStack goods) {
+                return kind.want(goods)
+                        .filter(want -> ShopGoods.room(keeper, kind, day, new ShopGoods.Offer(goods, want)) == 0)
+                        .map(want -> Component.translatable(kind.key() + (want.refused() ? "refuse" : "enough")));
             }
         };
     }
@@ -157,7 +166,7 @@ final class ShopDesk implements Stall.Haggle {
     /** 客人点到这件货时说的话。同一天同一样货总是同一句，隔天、换一样再换。 */
     private Optional<Component> remark(ItemStack goods) {
         if (haggled(goods).equals(Optional.of(Haggling.Outcome.BLOWN))) {
-            return Optional.of(Haggling.line("haggle.barred", keeper, day));
+            return Optional.of(Haggling.line(kind, "haggle", "barred", keeper, day));
         }
         var item = BuiltInRegistries.ITEM.getKey(goods.getItem());
         int line = 1 + Math.floorMod((item + "/" + day).hashCode(), MerchantKind.Remark.LINES);

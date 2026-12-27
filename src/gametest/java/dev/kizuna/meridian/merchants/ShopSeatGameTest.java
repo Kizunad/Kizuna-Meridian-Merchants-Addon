@@ -8,6 +8,8 @@ import dev.kizuna.meridian.story.fabric.StorySkins;
 import dev.kizuna.meridian.story.server.WuxiaRules.Band;
 import dev.kizuna.meridian.wildhouses.api.WildHouse;
 import dev.kizuna.meridian.wildhouses.api.WildSettlements;
+import dev.kizuna.meridian.timeline.fabric.Timeline;
+import dev.kizuna.meridian.timeline.server.Report;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -248,10 +250,12 @@ public final class ShopSeatGameTest {
         var en = lang("en_us");
         var skins = new java.util.HashSet<String>();
         var calms = new java.util.HashSet<String>();
-        for (var group : List.of("haggle.won", "haggle.held", "haggle.blown", "haggle.barred", "mood.good", "mood.even",
-                "mood.sour")) {
-            for (int line = 1; line <= Haggling.LINES; line++) {
-                need(test, zh, en, MerchantsMod.KEY + group + "." + line);
+        for (var patter : MerchantKind.Patter.values()) {
+            for (var group : List.of("haggle.%s.won", "haggle.%s.held", "haggle.%s.blown", "haggle.%s.barred",
+                    "mood.%s.good", "mood.%s.even", "mood.%s.sour")) {
+                for (int line = 1; line <= Haggling.LINES; line++) {
+                    need(test, zh, en, MerchantsMod.KEY + group.formatted(patter.key) + "." + line);
+                }
             }
         }
         for (var name : SHIPPED) {
@@ -275,6 +279,12 @@ public final class ShopSeatGameTest {
             }
             if (!kind.remarks().isEmpty()) {
                 needLines(test, zh, en, kind, MerchantKind.Remark.PLAIN);
+            }
+            if (kind.buys().stream().anyMatch(MerchantKind.Want::refused)) {
+                need(test, zh, en, kind.key() + "refuse");
+            }
+            if (kind.buys().stream().anyMatch(want -> !want.refused() && want.daily() != MerchantKind.Want.UNLIMITED)) {
+                need(test, zh, en, kind.key() + "enough");
             }
             kind.secondhand().ifPresent(rules -> {
                 need(test, zh, en, kind.key() + "beyond");
@@ -516,6 +526,34 @@ public final class ShopSeatGameTest {
             test.assertTrue(thawed.tone() == calm.tone(), "过了 3 天同聚落的掌柜还冷着：" + thawed);
             next.discard();
             neighbour.discard();
+        } finally {
+            test.setTime(clock);
+        }
+        test.succeed();
+    }
+
+    /** 新掌柜头一回见到杀了前任的人提一句，只提一回；没杀过人的听不到。 */
+    @GameTest(maxTicks = 100)
+    public void theSuccessorMentionsWhoKilledTheLastKeeper(GameTestHelper test) {
+        long clock = test.getLevel().getOverworldClockTime();
+        try (var f = new ShopFixture(test, ShopFixture.NEUTRAL, 0)) {
+            var level = f.level;
+            var shops = TownShops.get(level);
+            var post = f.keeper.blockPosition();
+            var dead = f.keeper.getUUID();
+            String line = f.kind.key() + "successor.predecessor";
+            shops.slain(level, f.keeper, java.util.Optional.empty());
+            f.keeper.discard();
+            test.setTime(clock + TownShops.VACANT + 1);
+            var next = shops.seat(level, f.settlement, post, 0, f.kind).orElseThrow();
+            f.counter().greet(f.player, next);
+            test.assertFalse(f.keys().contains(line), "不是他杀的也提");
+            Timeline.record(level.getServer(), Report.of("story/" + f.player.getUUID() + "/town_keeper/" + dead + "/slain_keeper",
+                    ShopCounter.KEEPER_KILLED, f.player.getStringUUID(), dead.toString(), Timeline.place(level, post, "")));
+            f.counter().greet(f.player, next);
+            f.counter().visit(f.player, next);
+            test.assertTrue(f.keys().stream().filter(line::equals).count() == 1, "该提恰好一回：" + f.keys());
+            next.discard();
         } finally {
             test.setTime(clock);
         }

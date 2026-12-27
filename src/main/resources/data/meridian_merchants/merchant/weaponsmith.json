@@ -33,6 +33,9 @@
   ],
   "buys": [
     {"tag": "meridian_merchants:buys/scrap_iron", "price": 2},
+    {"refuse": "meridian_merchants:buys/homemade/crude"},
+    {"tag": "meridian_merchants:buys/homemade/strung", "price": 5, "daily": 3},
+    {"tag": "meridian_merchants:buys/homemade/iron", "price": 10, "daily": 3},
     {"tiers": ["plain", "common", "fine", "forged_light", "forged", "superior"], "percent": 25},
     {"tag": "meridian_merchants:buys/old_weapons", "price": 12}
   ],

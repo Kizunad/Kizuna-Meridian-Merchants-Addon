@@ -156,6 +156,23 @@ final class ShopGoods {
         return listed;
     }
 
+    /**
+     * 今天这样东西还肯收几件；磨损、附魔不同的合起来算。收进来的当天都在背囊里，比今天摆出去的多几件就是收了几件，
+     * 所以不另记账，重进世界也不会重来。架上那件被人买走了，补收一件不算多收。
+     */
+    static int room(Mob keeper, MerchantKind kind, long day, Offer offer) {
+        int daily = offer.want().daily();
+        if (daily == MerchantKind.Want.UNLIMITED) {
+            return Inventory.INVENTORY_SIZE * offer.goods().getMaxStackSize();
+        }
+        var item = offer.goods().getItem();
+        int held = MobInventories.open(keeper).snapshot().stream().filter(stack -> stack.is(item))
+                .mapToInt(ItemStack::getCount).sum();
+        int shelf = today(kind, keeper.getUUID(), day).stream().map(Lot::stack).filter(stack -> stack.is(item))
+                .mapToInt(ItemStack::getCount).sum();
+        return Math.max(0, daily - Math.max(0, held - shelf));
+    }
+
     /** 钱匣里还有几文铜钱。 */
     static int cash(Mob keeper) {
         var cash = BuiltInRegistries.ITEM.getOptional(COPPER_CASH).orElseThrow();
@@ -175,8 +192,7 @@ final class ShopGoods {
             if (found.stream().anyMatch(offer -> ItemStack.isSameItemSameComponents(offer.goods(), stack))) {
                 continue;
             }
-            kind.buys().stream().filter(want -> want.wants(stack)).findFirst()
-                    .ifPresent(want -> found.add(new Offer(stack.copyWithCount(1), want)));
+            kind.want(stack).ifPresent(want -> found.add(new Offer(stack.copyWithCount(1), want)));
         }
         return found;
     }

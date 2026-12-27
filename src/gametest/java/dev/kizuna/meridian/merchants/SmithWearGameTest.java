@@ -15,7 +15,8 @@ import net.minecraft.world.item.Items;
 public final class SmithWearGameTest {
     private static final Identifier SMITH = Identifier.parse("meridian_merchants:weaponsmith");
     private static final String KEY = "merchant.meridian_merchants.weaponsmith.";
-    private static final int IRON = 40;
+    private static final int IRON = 10;
+    private static final int COMMON = 40;
 
     @GameTest
     public void aSoundSwordFetchesFullPrice(GameTestHelper test) {
@@ -30,7 +31,7 @@ public final class SmithWearGameTest {
 
     @GameTest
     public void aSwordAboutToBreakStillFetchesThreeTenths(GameTestHelper test) {
-        sells(test, sword(0).getMaxDamage() - 1, 12, Component.translatable(KEY + "worn.edged"));
+        sells(test, sword(0).getMaxDamage() - 1, 3, Component.translatable(KEY + "worn.edged"));
     }
 
     private static void sells(GameTestHelper test, int damage, int price, Component words) {
@@ -91,12 +92,12 @@ public final class SmithWearGameTest {
     @GameTest
     public void aTillSpentForTheDaySendsNobodyAway(GameTestHelper test) {
         try (var f = new ShopFixture(test, SMITH, 0)) {
-            for (int left = f.kind.till(); left >= IRON; left -= IRON) {
-                f.carry(sword(0));
-                f.sell(Items.IRON_SWORD);
+            for (int left = f.kind.till(); left >= COMMON; left -= COMMON) {
+                f.carry(new ItemStack(Items.GOLDEN_AXE));
+                f.sell(Items.GOLDEN_AXE);
             }
-            f.carry(sword(0));
-            var told = f.told(Items.IRON_SWORD);
+            f.carry(new ItemStack(Items.GOLDEN_AXE));
+            var told = f.told(Items.GOLDEN_AXE);
             test.assertTrue(told.equals(TradeCounter.label("till_funds")), "钱花完了说的话不对：" + told);
         }
         test.succeed();

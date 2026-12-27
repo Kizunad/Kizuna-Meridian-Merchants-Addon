@@ -154,6 +154,12 @@ final class TownShops extends SavedData {
         return shop != null && shop.wary().getOrDefault(player, Long.MIN_VALUE) > level.getOverworldClockTime();
     }
 
+    /** 这位掌柜接的是谁的班；原来那位、不坐店的为空。 */
+    Optional<UUID> predecessor(UUID merchant) {
+        return shop(merchant).filter(shop -> shop.generation() > 0)
+                .map(shop -> merchantId(shop.settlement(), shop.kind(), shop.generation() - 1));
+    }
+
     Optional<Shop> shop(UUID merchant) {
         return Optional.ofNullable(shops.get(merchant));
     }

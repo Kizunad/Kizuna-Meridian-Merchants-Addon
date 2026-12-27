@@ -138,9 +138,9 @@ record Haggling(long day, Mood mood, Map<String, Outcome> done) {
         return Math.max(1, Math.min(ask - 1, ask * WON_PERCENT / PERCENT));
     }
 
-    /** 一组话里挑一句；同一位掌柜同一天总是同一句。 */
-    static Component line(String group, Mob keeper, long day) {
-        int line = 1 + Math.floorMod((keeper.getUUID() + "/" + day + "/" + group).hashCode(), LINES);
-        return Component.translatable(MerchantsMod.KEY + group + "." + line);
+    /** 从他那类铺子的一组话里挑一句；同一位掌柜同一天总是同一句。 */
+    static Component line(MerchantKind kind, String topic, String group, Mob keeper, long day) {
+        int line = 1 + Math.floorMod((keeper.getUUID() + "/" + day + "/" + topic + "." + group).hashCode(), LINES);
+        return Component.translatable(MerchantsMod.KEY + topic + "." + kind.patter().key + "." + group + "." + line);
     }
 }

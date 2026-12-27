@@ -51,11 +51,13 @@ import net.minecraft.world.item.ItemStack;
  * @param smith     磨客人兵器的规矩；不磨的为空
  * @param remarks   客人点到哪种货说哪组话，排在前头的先认；空着就不说
  * @param secondhand 收磨损过的东西的规矩；为空就不看磨损，一律整价
+ * @param patter    讲价时用哪一类铺子的话
  */
 public record MerchantKind(Identifier id, Leaning leaning, Identifier settlement, String house, int daily, int till,
                            String skin, String calm, List<Ware> wares, List<Share> shares, List<Want> buys,
                            Optional<Pawn> pawn,
-                           Optional<SmithRules> smith, List<Remark> remarks, Optional<Secondhand> secondhand) {
+                           Optional<SmithRules> smith, List<Remark> remarks, Optional<Secondhand> secondhand,
+                           Patter patter) {
     /** 登记里没写 {@code post} 的不坐店，落在这个哪儿都没有的聚落名下。 */
     static final Identifier ROAD = Identifier.parse("meridian_merchants:road");
     /** 平和站姿名：PA-Mobs 按 {@code calm_<名>} 找剪辑，只用小写字母和下划线。 */
@@ -125,11 +127,51 @@ public record MerchantKind(Identifier id, Leaning leaning, Identifier settlement
         }
     }
 
-    /** 收货一项：认哪些东西，每件底价几文。 */
-    public record Want(TagKey<Item> tag, int price) {
+    /**
+     * 收货一项：认哪些东西，每件底价几文，同一样东西一天最多收几件。
+     * 一天零件就是不收：东西照样列在卖货那页，点了听他说一句 {@code refuse}；限了件数的收够了说 {@code enough}。
+     */
+    public record Want(TagKey<Item> tag, int price, int daily) {
+        static final int UNLIMITED = Integer.MAX_VALUE;
+
+        public Want {
+            if (price <= 0 || daily < 0) {
+                throw new IllegalArgumentException("收货的底价或每天件数写错了：" + tag.location());
+            }
+        }
+
+        Want(TagKey<Item> tag, int price) {
+            this(tag, price, UNLIMITED);
+        }
+
         boolean wants(ItemStack stack) {
             return !stack.isEmpty() && stack.is(tag);
         }
+
+        boolean refused() {
+            return daily == 0;
+        }
+    }
+
+    /** 讲价的话按铺子分三类：卖货的铺子、吃喝的摊和店、住店。键在 {@code haggle.<类>.}、{@code mood.<类>.} 下。 */
+    public enum Patter {
+        GOODS("goods"), FARE("fare"), LODGING("lodging");
+
+        final String key;
+
+        Patter(String key) {
+            this.key = key;
+        }
+
+        static Patter of(String key) {
+            return Arrays.stream(values()).filter(patter -> patter.key.equals(key)).findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException("没有这类讲价的话：" + key));
+        }
+    }
+
+    /** 这样东西归收货单的哪一项；不收也不提的为空。 */
+    Optional<Want> want(ItemStack goods) {
+        return buys.stream().filter(want -> want.wants(goods)).findFirst();
     }
 
     /** 一组说货的话：认哪些货、用哪组台词（键 {@code remark.<组名>.1} 起，每组 {@link #LINES} 句）。 */
@@ -202,8 +244,8 @@ public record MerchantKind(Identifier id, Leaning leaning, Identifier settlement
         }
     }
 
-    /** 货的来处：一个物品标签、一件写全组件的物品，或者一种炼药成品。 */
-    public sealed interface Source permits Tagged, Exact, Brewed {
+    /** 货的来处：一个物品标签、一件写全组件的物品、一种炼药成品，或者几张丹方。 */
+    public sealed interface Source permits Tagged, Exact, Brewed, Formulas {
         List<ItemStack> stacks();
     }
 
@@ -220,6 +262,18 @@ public record MerchantKind(Identifier id, Leaning leaning, Identifier settlement
         @Override
         public List<ItemStack> stacks() {
             return List.of(stack.copy());
+        }
+    }
+
+    /** 几张丹方，每张一样货；配 {@code pick} 一天只摆其中几张。 */
+    public record Formulas(List<ItemStack> scrolls) implements Source {
+        public Formulas {
+            scrolls = List.copyOf(scrolls);
+        }
+
+        @Override
+        public List<ItemStack> stacks() {
+            return scrolls.stream().map(ItemStack::copy).toList();
         }
     }
 
@@ -277,7 +331,8 @@ public record MerchantKind(Identifier id, Leaning leaning, Identifier settlement
             secondhand = Optional.of(new Secondhand(GsonHelper.getAsInt(rules, "floor"), groups(rules, "worn")));
         }
         return new MerchantKind(id, leaning, settlement, house, daily, till, skin, calm, wares, shares,
-                buys(id, json, wares), pawn, smith, groups(json, "remarks"), secondhand);
+                buys(id, json, wares), pawn, smith, groups(json, "remarks"), secondhand,
+                Patter.of(GsonHelper.getAsString(json, "patter", Patter.GOODS.key)));
     }
 
     private static List<Remark> groups(JsonObject json, String key) {
@@ -291,12 +346,17 @@ public record MerchantKind(Identifier id, Leaning leaning, Identifier settlement
 
     /**
      * 收货单。写 {@code tiers}、{@code percent} 的一条，收这几档自家卖的货，按卖价的百分之几给钱（零头抹掉）；
-     * 一样东西挂在两档上的，按便宜的那档收。别的条目照物品标签和写死的价收。
+     * 一样东西挂在两档上的，按便宜的那档收。
+     * 写 {@code refuse} 的一条是明说不收的标签。别的条目照物品标签和写死的价收。
      */
     private static List<Want> buys(Identifier id, JsonObject json, List<Ware> wares) {
         var buys = new ArrayList<Want>();
         for (JsonElement element : GsonHelper.getAsJsonArray(json, "buys", new JsonArray())) {
             var entry = GsonHelper.convertToJsonObject(element, "buys");
+            if (entry.has("refuse")) {
+                buys.add(new Want(tag(GsonHelper.getAsString(entry, "refuse")), 1, 0));
+                continue;
+            }
             if (!entry.has("tiers")) {
                 buys.add(want(entry));
                 continue;
@@ -333,7 +393,8 @@ public record MerchantKind(Identifier id, Leaning leaning, Identifier settlement
     }
 
     private static Want want(JsonObject json) {
-        return new Want(tag(GsonHelper.getAsString(json, "tag")), GsonHelper.getAsInt(json, "price"));
+        return new Want(tag(GsonHelper.getAsString(json, "tag")), GsonHelper.getAsInt(json, "price"),
+                GsonHelper.getAsInt(json, "daily", Want.UNLIMITED));
     }
 
     private static Ware ware(JsonObject json, HolderLookup.Provider registries) {
@@ -355,12 +416,28 @@ public record MerchantKind(Identifier id, Leaning leaning, Identifier settlement
                     .toUpperCase(Locale.ROOT));
             var use = BrewUse.valueOf(GsonHelper.getAsString(json, "use", "drink").toUpperCase(Locale.ROOT));
             source = new Brewed(kind, quality, use);
+        } else if (json.has("pill_formulas")) {
+            var scrolls = new ArrayList<ItemStack>();
+            for (JsonElement recipe : GsonHelper.getAsJsonArray(json, "pill_formulas")) {
+                scrolls.add(formula(recipe.getAsString(), registries));
+            }
+            source = new Formulas(scrolls);
         } else {
             var ops = RegistryOps.create(JsonOps.INSTANCE, registries);
             var stack = ItemStack.CODEC.parse(ops, GsonHelper.getAsJsonObject(json, "stack")).getOrThrow();
             source = new Exact(stack);
         }
         return new Ware(source, price, count, pack, pick, GsonHelper.getAsString(json, "tier", ""));
+    }
+
+    private static ItemStack formula(String recipe, HolderLookup.Provider registries) {
+        // 和遗迹箱子里的同一份物品数据：丹方纸加一个记丹方的组件。
+        var components = new JsonObject();
+        components.addProperty("meridian_brewing:pill_recipe", recipe);
+        var scroll = new JsonObject();
+        scroll.addProperty("id", "meridian_brewing:pill_scroll");
+        scroll.add("components", components);
+        return ItemStack.CODEC.parse(RegistryOps.create(JsonOps.INSTANCE, registries), scroll).getOrThrow();
     }
 
     private static TagKey<Item> tag(String id) {

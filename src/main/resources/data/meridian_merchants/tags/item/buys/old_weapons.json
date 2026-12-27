@@ -1,8 +1,6 @@
 {
   "values": [
     "minecraft:iron_sword",
-    "minecraft:iron_axe",
-    "minecraft:stone_sword",
-    "minecraft:stone_axe"
+    "minecraft:iron_axe"
   ]
 }

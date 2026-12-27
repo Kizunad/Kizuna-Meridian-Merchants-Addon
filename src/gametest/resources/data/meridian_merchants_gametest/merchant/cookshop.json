@@ -1,0 +1,17 @@
+{
+  "leaning": "neutral",
+  "daily": 2,
+  "till": 64,
+  "skin": "smith_keeper",
+  "calm": "arms_folded",
+  "wares": [
+    {
+      "stack": {
+        "id": "minecraft:bread"
+      },
+      "price": 100,
+      "count": 3
+    }
+  ],
+  "patter": "fare"
+}

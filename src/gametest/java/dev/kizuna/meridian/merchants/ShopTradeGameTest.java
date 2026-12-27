@@ -48,12 +48,29 @@ public final class ShopTradeGameTest {
         test.succeed();
     }
 
+    /** 只带一贯也买得成便宜货：掌柜解开钱串数出货钱，剩下的归客人，钱匣一文不出。 */
+    @GameTest(maxTicks = 100)
+    public void oneStringBuysBreadAndTheRestComesBackLoose(GameTestHelper test) {
+        try (var f = new ShopFixture(test, ShopFixture.NEUTRAL, 0)) {
+            var cash = item("meridian_currency:copper_cash");
+            var string = item("meridian_currency:cash_string");
+            f.carry(new ItemStack(string));
+            f.buy(Items.BREAD);
+            test.assertTrue(f.carried(string) == 0 && f.carried(cash) == 1_000 - BREAD && f.carried(Items.BREAD) == 1,
+                    "客人手里不对：铜钱 " + f.carried(cash));
+            test.assertTrue(f.stocked(cash) == TILL + BREAD && f.stocked(string) == 0,
+                    "钱匣不对：铜钱 " + f.stocked(cash));
+        }
+        test.succeed();
+    }
+
     /** 找不开、客人放不下：各说各的缘由，钱货不动。 */
     @GameTest(maxTicks = 100)
     public void noChangeOrNoRoomLeavesEverythingInPlace(GameTestHelper test) {
         try (var f = new ShopFixture(test, ShopFixture.NEUTRAL, 0)) {
-            f.carry(new ItemStack(item("meridian_currency:cash_string")));
-            test.assertTrue(f.refused(BUY, Items.BREAD).reason() == Reason.CHANGE, "一贯钱买一百文的面包，钱匣找不开");
+            // 一贯钱掌柜能当场解开，银锭不能。
+            f.carry(new ItemStack(item("meridian_currency:silver_sycee")));
+            test.assertTrue(f.refused(BUY, Items.BREAD).reason() == Reason.CHANGE, "一锭银买一百文的面包，钱匣找不开");
             f.carry(new ItemStack(item("meridian_currency:silver_fragment"), 2));
             var bag = f.player.getInventory();
             for (int slot = 1; slot < Inventory.INVENTORY_SIZE; slot++) {
@@ -239,7 +256,7 @@ public final class ShopTradeGameTest {
             f.carry(copper(PURSE));
             mood(f, Haggling.Mood.GOOD);
             String said = haggle(f);
-            test.assertTrue(said.contains(".haggle.won."), "心情好没讲成：" + said);
+            test.assertTrue(said.contains(".haggle.goods.won."), "心情好没讲成：" + said);
             f.visit();
             test.assertTrue(f.price(BUY, Items.BREAD) == CUT, "讲成了价没降：" + f.price(BUY, Items.BREAD));
             // 关了窗重开再讲，不算，价不接着降。
@@ -257,7 +274,7 @@ public final class ShopTradeGameTest {
             f.carry(copper(PURSE));
             mood(f, Haggling.Mood.SOUR);
             String said = haggle(f);
-            test.assertTrue(said.contains(".haggle.blown."), "心情差硬讲没崩：" + said);
+            test.assertTrue(said.contains(".haggle.goods.blown."), "心情差硬讲没崩：" + said);
             f.visit();
             test.assertTrue(f.refused(BUY, Items.BREAD).reason() == Reason.GOODS, "讲崩了还卖");
             test.assertTrue(f.carried(Items.BREAD) == 0 && f.stocked(Items.BREAD) == BREAD_STOCK, "讲崩了货动了");
@@ -270,6 +287,35 @@ public final class ShopTradeGameTest {
             // 隔天作废。
             test.assertTrue(Haggling.today(f.keeper, TownShops.day(f.level) + 1).done().isEmpty(), "隔天还不卖");
         }
+        test.succeed();
+    }
+
+    /** 吃喝的摊、住店的各说各的：登记里写哪类就用哪类的话。 */
+    @GameTest
+    public void eachKindOfShopHagglesInItsOwnWords(GameTestHelper test) {
+        for (var patter : java.util.Map.of("fare", "meridian_merchants_gametest:cookshop", "lodging",
+                "meridian_merchants_gametest:hostel").entrySet()) {
+            try (var f = new ShopFixture(test, Identifier.parse(patter.getValue()), 0)) {
+                f.carry(copper(PURSE));
+                mood(f, Haggling.Mood.SOUR);
+                String said = haggle(f);
+                test.assertTrue(said.contains(".haggle." + patter.getKey() + ".blown."), patter.getValue() + " 说的是 " + said);
+                mood(f, Haggling.Mood.GOOD);
+                said = haggle(f);
+                test.assertTrue(said.contains(".haggle." + patter.getKey() + ".won."), patter.getValue() + " 说的是 " + said);
+            }
+        }
+        test.succeed();
+    }
+
+    /** 登记写坏的只跳过它自己：别家照常登记上。正式的登记一份也不许坏，坏了这条就红。 */
+    @GameTest
+    public void aBrokenRegistrationIsSkippedAlone(GameTestHelper test) {
+        var broken = java.util.Set.of(Identifier.parse("meridian_merchants_gametest:broken_share"),
+                Identifier.parse("meridian_merchants_gametest:broken_patter"));
+        test.assertTrue(MerchantKinds.skipped().equals(broken), "跳过的登记对不上：" + MerchantKinds.skipped());
+        test.assertTrue(broken.stream().allMatch(id -> MerchantKinds.get(id).isEmpty())
+                && MerchantKinds.get(ShopFixture.NEUTRAL).isPresent(), "写坏的登记上了，或者连累了别家");
         test.succeed();
     }
 
@@ -287,7 +333,7 @@ public final class ShopTradeGameTest {
             try {
                 test.assertTrue(f.visit().orElseThrow().greeting().getSiblings().stream()
                         .anyMatch(part -> part.getContents() instanceof TranslatableContents said
-                                && said.getKey().contains(".mood.sour.")), "看得出神色的人没看见");
+                                && said.getKey().contains(".mood.goods.sour.")), "看得出神色的人没看见");
             } finally {
                 KeeperMoods.readBy(player -> false);
             }

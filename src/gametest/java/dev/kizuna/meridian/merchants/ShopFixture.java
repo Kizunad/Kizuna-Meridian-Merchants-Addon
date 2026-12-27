@@ -83,6 +83,9 @@ final class ShopFixture implements AutoCloseable {
         connection = new RecordingConnection(List.of(
                 Identifier.parse("kizuna_players_animation:play"),
                 Identifier.parse("kizuna_players_animation:stop"),
+                // 生人每刻查这几条必装的界面通道，缺了身体就停着，开不了脉、读不了卷。
+                Identifier.parse("meridian:body_view"), Identifier.parse("meridian:gathering_response"),
+                Identifier.parse("meridian:opening_response"), Identifier.parse("meridian_progression:event"),
                 // 客户端认得交易窗的几种包，开窗、回话、收窗才发得过来。
                 TradeWire.Open.TYPE.id(), TradeWire.Reply.TYPE.id(), TradeWire.Close.TYPE.id()));
         TestPlayers.logIn(player, connection);
