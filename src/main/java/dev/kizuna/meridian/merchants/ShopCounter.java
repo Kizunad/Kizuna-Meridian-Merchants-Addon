@@ -10,8 +10,10 @@ import dev.kizuna.meridian.inventory.MobInventories;
 import dev.kizuna.meridian.inventory.MobInventory;
 import dev.kizuna.meridian.merchants.api.SmithOrder;
 import dev.kizuna.meridian.merchants.api.SmithOrders;
+import dev.kizuna.meridian.story.api.StoryEncounters;
 import dev.kizuna.meridian.story.fabric.MerchantStandings;
 import dev.kizuna.meridian.story.server.MerchantStanding;
+import dev.kizuna.meridian.story.server.MerchantStanding.Leaning;
 import dev.kizuna.meridian.story.server.MerchantStanding.Reputation;
 import dev.kizuna.meridian.story.server.MerchantStanding.Verdict;
 import dev.kizuna.meridian.story.server.WuxiaRules.Band;
@@ -27,6 +29,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
 import net.minecraft.ChatFormatting;
 import net.minecraft.nbt.CompoundTag;
@@ -100,6 +103,8 @@ final class ShopCounter {
 
     /** 读玩家品德的地方：正式运行读剧情的公开入口；GameTest 换成指定的值，不必先走一遍出身和剧情。 */
     static ToIntFunction<ServerPlayer> morality = MerchantStandings::morality;
+    /** 玩家是不是遮着脸认不出来：正式运行问剧情，GameTest 换成指定的值。 */
+    static Predicate<ServerPlayer> stranger = StoryEncounters::stranger;
 
     /** 一次点选：会话是掌柜的身份，序号是这组按钮的号，选项是动作。 */
     record Selection(String session, long revision, int option) {
@@ -170,6 +175,9 @@ final class ShopCounter {
         var gossip = MerchantStandings.gossip(player, keeper.blockPosition(), VILLAGE);
         var reputation = new Reputation(morality.applyAsInt(player), gossip, OptionalInt.empty());
         var verdict = MerchantStanding.judge(kind.leaning(), reputation);
+        if (covered(player, kind)) {
+            return new Verdict(false /* serves */, 0, MerchantStanding.Tone.REFUSE, verdict.band());
+        }
         if (TownShops.get(player.level()).wary(player.level(), keeper, player.getUUID())) {
             // 他杀了同聚落的掌柜，还没过几天：这里的掌柜对他冷淡一档（用户 12-18）。
             return cooled(verdict);
@@ -288,9 +296,10 @@ final class ShopCounter {
         String greeting = "greet." + verdict.band().key;
         // 界面里另有一处写招呼；不开界面的在聊天框里说。
         if (!trade || !verdict.serves()) {
-            say(player, kind.get(), greeting);
+            welcome(player, kind.get(), verdict);
         }
-        if (remembersPredecessor(player, keeper)) {
+        // 遮着脸认不出是谁，这一句留到他露脸再说。
+        if (!stranger.test(player) && remembersPredecessor(player, keeper)) {
             say(player, kind.get(), "successor.predecessor");
         }
         if (trade || !verdict.serves()) {
@@ -313,6 +322,10 @@ final class ShopCounter {
             return;
         }
         if (!trade) {
+            // 只在走近时说：开着交易界面，聊天框里的闲话看不清。
+            if (player.getRandom().nextInt(TALK_ONE_IN) == 0) {
+                remark(player);
+            }
             return;
         }
         var actions = new ArrayList<Integer>();
@@ -407,6 +420,36 @@ final class ShopCounter {
                 .filter(dead -> Timeline.once(server, "merchants/" + dead + "/mentioned/" + player.getUUID())).isPresent();
     }
 
+    /** 走近招呼时，几回里有一回顺口提起玩家做过的一件事。同一位掌柜一天只招呼一回，所以不必太稀。 */
+    private static final int TALK_ONE_IN = 2;
+
+    /** 说一句他听来的事：做过什么、传没传开都问剧情；没有可说的就不开口。 */
+    static void remark(ServerPlayer player) {
+        // 遮着脸做的事也传到了店里，掌柜当新闻说给他听，不知道就是他。
+        StoryEncounters.talkedOf(player).or(() -> StoryEncounters.maskedTale(player)
+                        .map(reason -> reason.equals("fallen.wrested") ? "masked_robber" : "masked_killer"))
+                .ifPresent(line -> murmur(player, line));
+    }
+
+    private static void murmur(ServerPlayer player, String line) {
+        player.sendSystemMessage(Component.translatable(MerchantsMod.KEY + "talk." + line)
+                .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
+    }
+
+    /** 遮着脸进店：正经掌柜不做买卖，做偏门生意的不问。 */
+    private static boolean covered(ServerPlayer player, MerchantKind kind) {
+        return kind.leaning() != Leaning.CROOKED && stranger.test(player);
+    }
+
+    /** 开口头一句：遮着脸的请他露脸，别的按品德段招呼。 */
+    static void welcome(ServerPlayer player, MerchantKind kind, Verdict verdict) {
+        if (covered(player, kind)) {
+            murmur(player, "covered");
+        } else {
+            say(player, kind, "greet." + verdict.band().key);
+        }
+    }
+
     // ---------- 点选 ----------
 
     /** 原版自定义点击包：只接本仓的动作，别的交回去。 */
@@ -446,7 +489,7 @@ final class ShopCounter {
         var verdict = judge(player, talk.kind, keeper);
         if (!verdict.serves() && !HONOURED.contains(choice.option())) {
             drop(player, talk.keeper);
-            say(player, talk.kind, "greet." + verdict.band().key);
+            welcome(player, talk.kind, verdict);
             return Optional.empty();
         }
         player.sendSystemMessage(Component.translatable(ECHO, label(choice.option())).withStyle(ChatFormatting.GOLD));
@@ -522,18 +565,20 @@ final class ShopCounter {
             return;
         }
         boolean reforge = SmithBench.look(held) == SmithBench.Verdict.REFORGE;
+        // 先把兵器拿在手上再结账：结账可能重排背包，结完再去手里取，拿到的未必还是这一把。没成交原样放回。
+        var bag = player.getInventory();
+        int slot = bag.getSelectedSlot();
+        var blade = bag.removeItemNoUpdate(slot);
         var money = CurrencyService.get(player.level().getServer());
         try {
             var quote = money.quote(money.player(player), money.merchant(keeper), copper(talk.fee));
             money.settle(operation(player, talk, "whet"), quote);
         } catch (TradeRejected rejected) {
+            bag.setItem(slot, blade);
             say(player, talk.kind, refusal(rejected, "broke", TradeRejected.Full.PAYEE));
             offer(player, talk, WHET, TRADE, LEAVE);
             return;
         }
-        // 结账可能重排背包，再取一次手里那把。
-        var blade = player.getMainHandItem().copy();
-        player.getInventory().setItem(player.getInventory().getSelectedSlot(), ItemStack.EMPTY);
         drop(player, talk.keeper);
         SmithBench.say(player, reforge ? "take_reforge" : "take_whet", blade.getHoverName());
         MerchantsMod.BENCH.begin(player, keeper, shop.get(), talk.kind.smith().orElseThrow(), blade, reforge);
@@ -847,7 +892,8 @@ final class ShopCounter {
             }
         }
         boolean goodName = verdict.band() == Band.CHIVALROUS || verdict.band() == Band.UPRIGHT;
-        if (!PawnRules.regular(goodName, ledger.visits(shop.get(), player.getUUID()))) {
+        // 没票全凭认脸，遮着脸谁也认不出。
+        if (stranger.test(player) || !PawnRules.regular(goodName, ledger.visits(shop.get(), player.getUUID()))) {
             return Optional.empty();
         }
         return ledger.owned(shop.get(), player.getUUID(), now).stream().findFirst()

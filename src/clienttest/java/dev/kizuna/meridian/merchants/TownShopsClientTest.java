@@ -62,7 +62,7 @@ public final class TownShopsClientTest implements FabricClientGameTest {
 
     @Override
     public void runTest(ClientGameTestContext context) {
-        if (!WaresRecording.TAKE.isEmpty()) {
+        if (!WaresRecording.TAKE.isEmpty() || !SmithRecording.TAKE.isEmpty()) {
             return;
         }
         try (var world = context.worldBuilder().setUseConsistentSettings(false)
@@ -233,7 +233,7 @@ public final class TownShopsClientTest implements FabricClientGameTest {
      * 离掌柜 FRONT 格、人站得下、两边眼睛对得上的一处。掌柜会跟着客人转身，他眼下朝着的那边可能是柜台或墙，
      * 所以从他正面起向两边一点点偏开找。
      */
-    private static Vec3 counterSpot(ServerPlayer player, Mob keeper) {
+    static Vec3 counterSpot(ServerPlayer player, Mob keeper) {
         var level = keeper.level();
         for (int turn = 0; turn <= HALF_TURN; turn += TURN_STEP) {
             for (int side : new int[] {turn, -turn}) {

@@ -67,7 +67,7 @@ final class ShopDesk implements Stall.Haggle {
         if (!verdict.serves() || TownShops.day(player.level()) != day) {
             closed = true;
             if (!verdict.serves()) {
-                ShopCounter.say(player, kind, "greet." + verdict.band().key);
+                ShopCounter.welcome(player, kind, verdict);
             }
             return List.of();
         }

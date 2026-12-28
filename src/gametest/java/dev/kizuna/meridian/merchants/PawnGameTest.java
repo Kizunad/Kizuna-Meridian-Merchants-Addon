@@ -23,6 +23,7 @@ import net.minecraft.world.item.enchantment.Enchantments;
 /** 当铺：原物连附魔、耐久、里头的东西一起存、一起赎；丢票、过期、换掌柜、不做生意都有说法。 */
 public final class PawnGameTest {
     private static final Identifier PAWNER = Identifier.parse("meridian_merchants_gametest:pawner");
+    private static final Identifier UPRIGHT_PAWNER = Identifier.parse("meridian_merchants_gametest:upright_pawner");
     private static final Identifier ROADSIDE = Identifier.parse("meridian_merchants_gametest:roadside");
     private static final String PAWN = "merchant.meridian_merchants.pawn.";
     private static final int GOOD = 40;
@@ -200,6 +201,38 @@ public final class PawnGameTest {
             f.press(ShopCounter.REDEEM);
             f.press(ShopCounter.RECLAIM);
             test.assertTrue(carries(f, blade), "没赎回来");
+        }
+        test.succeed();
+    }
+
+    /** 正经当铺不招呼蒙面的客人，可票是真的就让赎；没票的，蒙着脸认不出是熟客。 */
+    @GameTest(maxTicks = 100)
+    public void aCoveredFaceRedeemsByTicketOnly(GameTestHelper test) {
+        var real = ShopCounter.stranger;
+        try (var f = new ShopFixture(test, UPRIGHT_PAWNER, GOOD)) {
+            for (int time = 0; time < PawnRules.REGULAR; time++) {
+                f.carry();
+                pawn(f, new ItemStack(Items.IRON_SWORD));
+            }
+            var customer = f.player;
+            customer.getInventory().add(copper(64));
+            customer.getInventory().add(copper(64));
+            ShopCounter.stranger = player -> player == customer;
+            f.greet();
+            test.assertTrue(f.keys().contains(MerchantsMod.KEY + "talk.covered") && f.keys().contains(PAWN + "honour"),
+                    "蒙着脸拿票来，话不对：" + f.keys());
+            test.assertTrue(f.counter().press(customer, ShopCounter.PAWN).isPresent(), "蒙着脸还收当");
+            f.press(ShopCounter.REDEEM);
+            f.press(ShopCounter.RECLAIM);
+            test.assertTrue(f.carried(Items.IRON_SWORD) == 1 && f.carried(PawnTicket.ITEM) == 0, "蒙着脸凭票没赎成");
+            f.carry(copper(64), copper(64), copper(64), copper(64));
+            f.greet();
+            test.assertFalse(redeemable(f), "蒙着脸还认得是熟客");
+            ShopCounter.stranger = player -> false;
+            f.greet();
+            test.assertTrue(redeemable(f), "露出脸来，熟客却不让赎");
+        } finally {
+            ShopCounter.stranger = real;
         }
         test.succeed();
     }

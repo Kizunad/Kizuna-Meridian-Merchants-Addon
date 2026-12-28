@@ -69,7 +69,7 @@ public final class PostSmithWaresGameTest {
     @GameTest
     public void otherAddonsStockEachTierAtItsPrice(GameTestHelper test) {
         var kind = MerchantKinds.get(SMITH).orElseThrow();
-        test.assertTrue(kind.smith().isEmpty(), "铁匠干活的动作还没进来，先不接磨刀");
+        test.assertTrue(kind.smith().isPresent(), "驿站铁匠不接磨刀");
         TIERS.forEach((item, price) -> {
             var ware = kind.wares().stream().filter(entry -> entry.price() == price && entry.expand().stream()
                     .anyMatch(stack -> stack.is(item))).findFirst();

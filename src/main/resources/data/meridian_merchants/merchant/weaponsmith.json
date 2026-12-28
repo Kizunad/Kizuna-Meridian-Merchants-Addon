@@ -5,6 +5,7 @@
   "till": 192,
   "skin": "smith_keeper",
   "calm": "arms_folded",
+  "smith": {"whet_price": 30, "restore": 40, "whet_ticks": 240, "reforge_price": 120, "reforge_ticks": 480},
   "wares": [
     {"tag": "meridian_merchants:wares/weapons/plain", "price": 40, "tier": "plain"},
     {"tag": "meridian_merchants:wares/weapons/common", "price": 160, "tier": "common"},

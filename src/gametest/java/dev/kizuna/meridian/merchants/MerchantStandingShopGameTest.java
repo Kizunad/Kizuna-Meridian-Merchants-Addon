@@ -4,10 +4,12 @@ import static dev.kizuna.meridian.currency.MerchantOffers.Page.BUY;
 import static dev.kizuna.meridian.merchants.ShopFixture.BREAD;
 
 import dev.kizuna.meridian.currency.TradeRejected;
+import dev.kizuna.meridian.story.server.RumorRules;
 import dev.kizuna.meridian.story.server.WuxiaRules.Band;
 import java.util.List;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.locale.Language;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Items;
@@ -61,6 +63,53 @@ public final class MerchantStandingShopGameTest {
     @GameTest(maxTicks = 100)
     public void crookedShopIsTheMirror(GameTestHelper test) {
         sweep(test, ShopFixture.CROOKED, CROOKED);
+        test.succeed();
+    }
+
+    /** 蒙着脸进店：正派和中立的掌柜不开交易界面，做偏门生意的照做；开着界面时蒙上脸，报过的价作废、界面收起。 */
+    @GameTest(maxTicks = 100)
+    public void honestShopsTurnAwayACoveredFace(GameTestHelper test) {
+        var real = ShopCounter.stranger;
+        for (var kind : List.of(ShopFixture.UPRIGHT, ShopFixture.NEUTRAL, ShopFixture.CROOKED)) {
+            try (var f = new ShopFixture(test, kind, 0)) {
+                var customer = f.player;
+                ShopCounter.stranger = player -> player == customer;
+                boolean serves = kind.equals(ShopFixture.CROOKED);
+                test.assertTrue(f.visit().isPresent() == serves, kind.getPath() + " 对蒙面客人的做法不对");
+                test.assertTrue(f.keys().contains(MerchantsMod.KEY + "talk.covered") != serves,
+                        kind.getPath() + " 说的话不对 " + f.keys());
+            } finally {
+                ShopCounter.stranger = real;
+            }
+        }
+        try (var f = new ShopFixture(test, ShopFixture.UPRIGHT, 0)) {
+            f.carry(ShopFixture.copper(BREAD));
+            var quote = f.quote(BUY, Items.BREAD, 1);
+            var customer = f.player;
+            ShopCounter.stranger = player -> player == customer;
+            try {
+                f.confirm(quote);
+                test.fail("蒙上脸还接着卖");
+            } catch (TradeRejected stale) {
+                test.assertTrue(stale.reason() == TradeRejected.Reason.STALE, "作废的缘由不对 " + stale.reason());
+            }
+            test.assertTrue(!f.trading() && f.carried(Items.BREAD) == 0, "蒙上脸以后界面还开着");
+            test.assertTrue(f.keys().contains(MerchantsMod.KEY + "talk.covered"), "收了界面没说话 " + f.keys());
+        } finally {
+            ShopCounter.stranger = real;
+        }
+        for (var line : List.of("covered", "masked_robber", "masked_killer")) {
+            test.assertTrue(Language.getInstance().has(MerchantsMod.KEY + "talk." + line), "缺 " + line);
+        }
+        test.succeed();
+    }
+
+    /** 剧情里说得出口的每件真事，掌柜都有一句对得上的话。 */
+    @GameTest(maxTicks = 100)
+    public void everyTalkedDeedHasALine(GameTestHelper test) {
+        for (var deed : RumorRules.DEEDS) {
+            test.assertTrue(Language.getInstance().has(MerchantsMod.KEY + "talk." + deed), "掌柜没有话说 " + deed);
+        }
         test.succeed();
     }
 

@@ -36,10 +36,11 @@ dependencies {
             kizunaWorkspace.artifact('wild-houses', '', false),
             kizunaWorkspace.artifact('human', 'server', false),
             kizunaWorkspace.artifact('human', 'fabric', false),
+            kizunaWorkspace.artifact('players-animation', '', false),
             kizunaWorkspace.artifact('players-animation-mobs', '', false),
             kizunaWorkspace.artifact('brewing', 'server', false),
             kizunaWorkspace.artifact('brewing', 'fabric', false))
-    // 时间线的条目是 protobuf 消息，编译时要看得见它的基类。
+    // 时间线的条目、PA-Mobs 的同步请求（铁匠播到第几刻）都是 protobuf 消息，编译时要看得见它的基类。
     compileOnly libs.protobuf.java
     testImplementation libs.junit4
 }
@@ -128,7 +129,8 @@ loom {
             runDir providers.gradleProperty('clienttestRunDir').getOrElse('build/clienttest')
             vmArg '-Dfabric.client.gametest'
             vmArg '-Dfabric.client.gametest.modid=meridian_merchants_clienttest'
-            // -PwaresTake=trade,buy:<物品>,order:<登记名> 只录在铁匠那里的交易界面（买、卖、钱不够）、买某件和定打；不给就照旧拍三家铺子。
+            // -PwaresTake=trade,buy:<物品>,order:<登记名> 只录在铁匠那里的交易界面（买、卖、钱不够）、买某件和定打；-PsmithTake=whet,reforge 只录他磨刀、回炉；都不给就照旧拍三家铺子。
+            vmArg "-Dmeridian.merchants.smithTake=${providers.gradleProperty('smithTake').getOrElse('')}"
             vmArg "-Dmeridian.merchants.waresTake=${providers.gradleProperty('waresTake').getOrElse('')}"
             programArgs '--width', '1280', '--height', '720'
         }

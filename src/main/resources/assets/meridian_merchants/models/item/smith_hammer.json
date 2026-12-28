@@ -1,0 +1,597 @@
+{
+  "credit": "Kizuna Meridian Merchants",
+  "textures": {
+    "all": "meridian_merchants:item/smith_hammer",
+    "particle": "meridian_merchants:item/smith_hammer"
+  },
+  "elements": [
+    {
+      "name": "haft_butt",
+      "from": [
+        7.4,
+        2.1,
+        7.4
+      ],
+      "to": [
+        8.6,
+        4.6,
+        8.6
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            1.2,
+            2.5
+          ],
+          "texture": "#all"
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            1.2,
+            2.5
+          ],
+          "texture": "#all"
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            1.2,
+            2.5
+          ],
+          "texture": "#all"
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            1.2,
+            2.5
+          ],
+          "texture": "#all"
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            1.2,
+            1.2
+          ],
+          "texture": "#all"
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            1.2,
+            1.2
+          ],
+          "texture": "#all"
+        }
+      }
+    },
+    {
+      "name": "haft",
+      "from": [
+        7.55,
+        4.6,
+        7.55
+      ],
+      "to": [
+        8.45,
+        21.9,
+        8.45
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            0,
+            0.9,
+            16
+          ],
+          "texture": "#all"
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            0.9,
+            16
+          ],
+          "texture": "#all"
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            0.9,
+            16
+          ],
+          "texture": "#all"
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            0.9,
+            16
+          ],
+          "texture": "#all"
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            0.9,
+            0.9
+          ],
+          "texture": "#all"
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            0.9,
+            0.9
+          ],
+          "texture": "#all"
+        }
+      }
+    },
+    {
+      "name": "eye",
+      "from": [
+        6.6,
+        18.5,
+        6.7
+      ],
+      "to": [
+        9.4,
+        21.6,
+        9.3
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            4,
+            8,
+            6.8,
+            11.1
+          ],
+          "texture": "#all"
+        },
+        "south": {
+          "uv": [
+            4,
+            8,
+            6.8,
+            11.1
+          ],
+          "texture": "#all"
+        },
+        "east": {
+          "uv": [
+            4,
+            8,
+            6.6,
+            11.1
+          ],
+          "texture": "#all"
+        },
+        "west": {
+          "uv": [
+            4,
+            8,
+            6.6,
+            11.1
+          ],
+          "texture": "#all"
+        },
+        "up": {
+          "uv": [
+            4,
+            8,
+            6.8,
+            10.6
+          ],
+          "texture": "#all"
+        },
+        "down": {
+          "uv": [
+            4,
+            8,
+            6.8,
+            10.6
+          ],
+          "texture": "#all"
+        }
+      }
+    },
+    {
+      "name": "face_neck",
+      "from": [
+        5.2,
+        18.8,
+        7.0
+      ],
+      "to": [
+        6.6,
+        21.3,
+        9.0
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            4,
+            8,
+            5.4,
+            10.5
+          ],
+          "texture": "#all"
+        },
+        "south": {
+          "uv": [
+            4,
+            8,
+            5.4,
+            10.5
+          ],
+          "texture": "#all"
+        },
+        "east": {
+          "uv": [
+            4,
+            8,
+            6.0,
+            10.5
+          ],
+          "texture": "#all"
+        },
+        "west": {
+          "uv": [
+            4,
+            8,
+            6.0,
+            10.5
+          ],
+          "texture": "#all"
+        },
+        "up": {
+          "uv": [
+            4,
+            8,
+            5.4,
+            10.0
+          ],
+          "texture": "#all"
+        },
+        "down": {
+          "uv": [
+            4,
+            8,
+            5.4,
+            10.0
+          ],
+          "texture": "#all"
+        }
+      }
+    },
+    {
+      "name": "face",
+      "from": [
+        4.3,
+        18.4,
+        6.6
+      ],
+      "to": [
+        5.2,
+        21.7,
+        9.4
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            4,
+            0,
+            4.9,
+            3.3
+          ],
+          "texture": "#all"
+        },
+        "south": {
+          "uv": [
+            4,
+            0,
+            4.9,
+            3.3
+          ],
+          "texture": "#all"
+        },
+        "east": {
+          "uv": [
+            4,
+            0,
+            6.8,
+            3.3
+          ],
+          "texture": "#all"
+        },
+        "west": {
+          "uv": [
+            4,
+            0,
+            6.8,
+            3.3
+          ],
+          "texture": "#all"
+        },
+        "up": {
+          "uv": [
+            4,
+            0,
+            4.9,
+            2.8
+          ],
+          "texture": "#all"
+        },
+        "down": {
+          "uv": [
+            4,
+            0,
+            4.9,
+            2.8
+          ],
+          "texture": "#all"
+        }
+      }
+    },
+    {
+      "name": "peen_root",
+      "from": [
+        9.4,
+        18.8,
+        7.0
+      ],
+      "to": [
+        10.6,
+        21.3,
+        9.0
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            4,
+            8,
+            5.2,
+            10.5
+          ],
+          "texture": "#all"
+        },
+        "south": {
+          "uv": [
+            4,
+            8,
+            5.2,
+            10.5
+          ],
+          "texture": "#all"
+        },
+        "east": {
+          "uv": [
+            4,
+            8,
+            6.0,
+            10.5
+          ],
+          "texture": "#all"
+        },
+        "west": {
+          "uv": [
+            4,
+            8,
+            6.0,
+            10.5
+          ],
+          "texture": "#all"
+        },
+        "up": {
+          "uv": [
+            4,
+            8,
+            5.2,
+            10.0
+          ],
+          "texture": "#all"
+        },
+        "down": {
+          "uv": [
+            4,
+            8,
+            5.2,
+            10.0
+          ],
+          "texture": "#all"
+        }
+      }
+    },
+    {
+      "name": "peen_mid",
+      "from": [
+        10.6,
+        19.2,
+        6.9
+      ],
+      "to": [
+        11.6,
+        20.9,
+        9.1
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            4,
+            8,
+            5.0,
+            9.7
+          ],
+          "texture": "#all"
+        },
+        "south": {
+          "uv": [
+            4,
+            8,
+            5.0,
+            9.7
+          ],
+          "texture": "#all"
+        },
+        "east": {
+          "uv": [
+            4,
+            8,
+            6.2,
+            9.7
+          ],
+          "texture": "#all"
+        },
+        "west": {
+          "uv": [
+            4,
+            8,
+            6.2,
+            9.7
+          ],
+          "texture": "#all"
+        },
+        "up": {
+          "uv": [
+            4,
+            8,
+            5.0,
+            10.2
+          ],
+          "texture": "#all"
+        },
+        "down": {
+          "uv": [
+            4,
+            8,
+            5.0,
+            10.2
+          ],
+          "texture": "#all"
+        }
+      }
+    },
+    {
+      "name": "peen_edge",
+      "from": [
+        11.6,
+        19.7,
+        6.8
+      ],
+      "to": [
+        12.2,
+        20.4,
+        9.2
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            4,
+            0,
+            4.6,
+            0.7
+          ],
+          "texture": "#all"
+        },
+        "south": {
+          "uv": [
+            4,
+            0,
+            4.6,
+            0.7
+          ],
+          "texture": "#all"
+        },
+        "east": {
+          "uv": [
+            4,
+            0,
+            6.4,
+            0.7
+          ],
+          "texture": "#all"
+        },
+        "west": {
+          "uv": [
+            4,
+            0,
+            6.4,
+            0.7
+          ],
+          "texture": "#all"
+        },
+        "up": {
+          "uv": [
+            4,
+            0,
+            4.6,
+            2.4
+          ],
+          "texture": "#all"
+        },
+        "down": {
+          "uv": [
+            4,
+            0,
+            4.6,
+            2.4
+          ],
+          "texture": "#all"
+        }
+      }
+    }
+  ],
+  "display": {
+    "thirdperson_righthand": {
+      "rotation": [
+        0,
+        -90,
+        10
+      ],
+      "translation": [
+        0,
+        0,
+        1.7
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ]
+    },
+    "thirdperson_lefthand": {
+      "rotation": [
+        0,
+        90,
+        -10
+      ],
+      "translation": [
+        0,
+        0,
+        1.7
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ]
+    }
+  }
+}

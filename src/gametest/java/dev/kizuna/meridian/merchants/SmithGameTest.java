@@ -6,9 +6,13 @@ import static dev.kizuna.meridian.merchants.ShopFixture.item;
 import com.mojang.serialization.JsonOps;
 import dev.kizuna.meridian.human.fabric.HumanWhetstone;
 import dev.kizuna.meridian.human.server.HumanWhetstoneRules;
+import dev.kizuna.playeranimation.mobs.MobAnimationServer;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.Identifier;
@@ -84,7 +88,41 @@ public final class SmithGameTest {
         return ItemStack.EMPTY;
     }
 
-    @GameTest(maxTicks = 700)
+    /** 每刻记下他播的那段和两只手里的东西；拿到的只能是影子。 */
+    private static final class Hands {
+        private final Set<String> seen = new LinkedHashSet<>();
+
+        void look(GameTestHelper test, ShopFixture f) {
+            var main = f.keeper.getMainHandItem();
+            var off = f.keeper.getOffhandItem();
+            for (var held : List.of(main, off)) {
+                test.assertTrue(held.isEmpty() || SmithBench.prop(held), "铁匠手里拿的是真东西，能被打落：" + held);
+            }
+            MobAnimationServer.snapshot(f.keeper).stream().filter(request -> request.hasPlay())
+                    .map(request -> request.getPlay().getAnimationId()).filter(clip -> clip.contains("smith_"))
+                    .forEach(clip -> seen.add(clip.replace("_robed", "") + " " + name(main) + "," + name(off)));
+        }
+
+        void saw(GameTestHelper test, String... wanted) {
+            for (var line : wanted) {
+                test.assertTrue(seen.contains(line), "没有这一步：" + line + "，见到的是 " + seen);
+            }
+        }
+
+        private static String name(ItemStack held) {
+            if (held.isEmpty()) {
+                return "空";
+            }
+            return switch (held.get(DataComponents.ITEM_MODEL).getPath()) {
+                case "iron_sword" -> "剑";
+                case "smith_whetstone" -> "石";
+                case "smith_hammer" -> "锤";
+                default -> held.toString();
+            };
+        }
+    }
+
+    @GameTest(maxTicks = 1200)
     public void theSmithWorksAtTheAnvilAndHandsTheBladeBack(GameTestHelper test) {
         var f = shop(test);
         var expected = blade(f, 1);
@@ -96,16 +134,18 @@ public final class SmithGameTest {
         test.assertTrue(f.carried(Items.IRON_SWORD) == 1, "还没谈妥就把剑收走了");
         f.press(ShopCounter.ENTRUST);
         test.assertTrue(f.carried(Items.IRON_SWORD) == 0 && f.carried(cash()) == MONEY - fee, "没收剑或没收钱");
-        var shown = f.keeper.getMainHandItem();
-        test.assertTrue(SmithBench.prop(shown) && !shown.is(Items.IRON_SWORD), "铁匠手里拿的是真剑，能被打落");
+        var hands = new Hands();
         var anvil = test.absolutePos(ANVIL);
         boolean[] seen = new boolean[1];
         test.onEachTick(() -> {
+            hands.look(test, f);
             if (MerchantsMod.BENCH.phase(f.keeper).filter(SmithBench.Phase.WORKING::equals).isPresent() && !seen[0]) {
                 seen[0] = true;
                 test.assertTrue(f.keeper.blockPosition().distManhattan(anvil) <= 1, "没走到砧前就开工，在 "
                         + f.keeper.blockPosition() + "，砧在 " + anvil);
                 test.assertTrue(f.keeper.entityTags().contains(SmithBench.WHET_WORK), "干活没有打磨刀的标签");
+                test.assertTrue(f.keeper.entityTags().stream().noneMatch(tag -> tag.startsWith(TownShops.CALM_PREFIX)),
+                        "干活时还留着站姿的标签，磨到一半会歇手");
                 f.greet();
                 test.assertTrue(f.keys().contains(SMITH + "busy"), "手上有活还接着谈买卖");
             }
@@ -113,6 +153,9 @@ public final class SmithGameTest {
         test.succeedWhen(() -> {
             test.assertTrue(seen[0] && !MerchantsMod.BENCH.busy(f.keeper), "还没收工");
             test.assertTrue(ItemStack.matches(sword(f), expected), "还回来的不对：" + sword(f));
+            hands.saw(test, "gesture_smith_take 剑,空", "idle_smith_whet_enter 剑,石", "idle_smith_whet 剑,石",
+                    "gesture_smith_sight 剑,石", "idle_smith_whet_exit 剑,空", "gesture_smith_hand_back 剑,空",
+                    "gesture_smith_hand_back 空,空");
             test.assertTrue(jobs(f).isEmpty() && f.keeper.getMainHandItem().isEmpty(), "还完了账上、手里还有");
             test.assertTrue(f.keeper.blockPosition().equals(test.absolutePos(POST)), "没回柜台，在 " + f.keeper.blockPosition());
             test.assertTrue(f.keeper.entityTags().contains(TownShops.CALM_PREFIX + "arms_folded")
@@ -121,7 +164,45 @@ public final class SmithGameTest {
         });
     }
 
-    @GameTest(maxTicks = 700)
+    /** 客人堵在过道里：铁匠开口请他让，让开了照样走到砧前才开工。 */
+    @GameTest(maxTicks = 1200)
+    public void aCustomerInTheWayIsAskedToMove(GameTestHelper test) {
+        var f = shop(test);
+        // 柜台三面是墙，只剩客人站着的那一格能出去。假玩家挡不住人，那一格拿玻璃替客人的身子堵死；
+        // 客人得一直看着他：没人看着，铁匠会直接到砧前。
+        for (var pos : BlockPos.betweenClosed(1, 2, 1, 3, 3, 3)) {
+            if (pos.getZ() != POST.getZ() || pos.getX() < POST.getX()) {
+                test.setBlock(pos, Blocks.STONE);
+            }
+        }
+        hold(f, blade(f, 1), MONEY);
+        f.press(ShopCounter.WHET);
+        f.press(ShopCounter.ENTRUST);
+        var gap = POST.east();
+        test.setBlock(gap, Blocks.GLASS);
+        test.setBlock(gap.above(), Blocks.GLASS);
+        f.player.setYRot(90);
+        var anvil = test.absolutePos(ANVIL);
+        boolean[] moved = new boolean[1];
+        test.onEachTick(() -> {
+            if (!moved[0] && f.keys().contains(SMITH + "make_way")) {
+                moved[0] = true;
+                test.setBlock(gap, Blocks.AIR);
+                test.setBlock(gap.above(), Blocks.AIR);
+                var aside = test.absolutePos(new BlockPos(6, 2, 1));
+                f.player.setPos(aside.getX() + 0.5, aside.getY(), aside.getZ() + 0.5);
+            }
+        });
+        test.succeedWhen(() -> {
+            test.assertTrue(moved[0], "客人挡着路，铁匠没请他让；他在 " + f.keeper.blockPosition() + "，正 "
+                    + MerchantsMod.BENCH.phase(f.keeper));
+            test.assertTrue(MerchantsMod.BENCH.phase(f.keeper).filter(SmithBench.Phase.WORKING::equals).isPresent(), "还没开工");
+            test.assertTrue(f.keeper.blockPosition().distManhattan(anvil) <= 1, "让开了还在半路开工，在 " + f.keeper.blockPosition());
+            f.close();
+        });
+    }
+
+    @GameTest(maxTicks = 1200)
     public void aBladeTheStoneCannotHelpGoesBackInTheFire(GameTestHelper test) {
         var f = shop(test);
         var expected = blade(f, 0);
@@ -130,8 +211,13 @@ public final class SmithGameTest {
         f.press(ShopCounter.WHET);
         test.assertTrue(f.counter().fee(f.player.getUUID()) == 120, "回炉的工钱不对");
         f.press(ShopCounter.ENTRUST);
+        var hands = new Hands();
+        test.onEachTick(() -> hands.look(test, f));
         test.succeedWhen(() -> {
             test.assertTrue(ItemStack.matches(sword(f), expected), "回炉还回来的不对：" + sword(f));
+            hands.saw(test, "idle_smith_reforge_enter 剑,空", "idle_smith_reforge_enter 空,剑", "idle_smith_reforge_enter 锤,剑",
+                    "idle_smith_reforge 锤,剑", "idle_smith_reforge_exit 锤,剑", "idle_smith_reforge_exit 空,剑",
+                    "idle_smith_reforge_exit 剑,空", "gesture_smith_hand_back 剑,空", "gesture_smith_hand_back 空,空");
             f.close();
         });
     }

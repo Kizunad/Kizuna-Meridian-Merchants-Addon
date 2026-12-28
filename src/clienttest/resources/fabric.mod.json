@@ -6,7 +6,8 @@
   "entrypoints": {
     "fabric-client-gametest": [
       "dev.kizuna.meridian.merchants.TownShopsClientTest",
-      "dev.kizuna.meridian.merchants.WaresRecording"
+      "dev.kizuna.meridian.merchants.WaresRecording",
+      "dev.kizuna.meridian.merchants.SmithRecording"
     ]
   },
   "depends": {
