@@ -31,6 +31,8 @@ dependencies {
             kizunaWorkspace.artifact('timeline', 'fabric', false),
             kizunaWorkspace.artifact('currency', '', false),
             kizunaWorkspace.artifact('mob-inventory', 'fabric', false),
+            // 兵器可能正从鞘里、背上拿在手里。
+            kizunaWorkspace.artifact('bs3d', 'server', false),
             kizunaWorkspace.artifact('humanoid-threatening', 'server', false),
             kizunaWorkspace.artifact('humanoid-threatening', 'fabric', false),
             kizunaWorkspace.artifact('wild-houses', '', false),

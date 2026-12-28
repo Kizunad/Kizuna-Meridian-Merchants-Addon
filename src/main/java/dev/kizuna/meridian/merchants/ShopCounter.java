@@ -1,5 +1,6 @@
 package dev.kizuna.meridian.merchants;
 
+import dev.kizuna.backpack3d.api.WornAccessories;
 import dev.kizuna.meridian.currency.CurrencyMod;
 import dev.kizuna.meridian.currency.CurrencyService;
 import dev.kizuna.meridian.currency.Price;
@@ -46,6 +47,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.AABB;
 import org.slf4j.LoggerFactory;
@@ -426,9 +428,18 @@ final class ShopCounter {
     /** 说一句他听来的事：做过什么、传没传开都问剧情；没有可说的就不开口。 */
     static void remark(ServerPlayer player) {
         // 遮着脸做的事也传到了店里，掌柜当新闻说给他听，不知道就是他。
-        StoryEncounters.talkedOf(player).or(() -> StoryEncounters.maskedTale(player)
-                        .map(reason -> reason.equals("fallen.wrested") ? "masked_robber" : "masked_killer"))
+        StoryEncounters.talkedOf(player).or(() -> StoryEncounters.maskedTale(player).flatMap(ShopCounter::maskedLine))
                 .ifPresent(line -> murmur(player, line));
+    }
+
+    /** 「有个蒙面人」做的那件事该说哪一句：抢书卷、杀人各一句；别的缘由没有对得上的话，不开口。 */
+    static Optional<String> maskedLine(String reason) {
+        if (reason.equals("fallen.wrested")) {
+            return Optional.of("masked_robber");
+        }
+        // 剧情记杀人的缘由，末一段都是 killed 或 slain 打头（slain_keeper、slain_disciple）。
+        var act = reason.substring(reason.lastIndexOf('.') + 1);
+        return act.equals("killed") || act.startsWith("slain") ? Optional.of("masked_killer") : Optional.empty();
     }
 
     private static void murmur(ServerPlayer player, String line) {
@@ -566,18 +577,23 @@ final class ShopCounter {
         }
         boolean reforge = SmithBench.look(held) == SmithBench.Verdict.REFORGE;
         // 先把兵器拿在手上再结账：结账可能重排背包，结完再去手里取，拿到的未必还是这一把。没成交原样放回。
+        // 取和放都认手、不认槽号：从鞘里、背上拿在手里的兵器不在原版快捷栏里，按槽号取走的是别的东西。
         var bag = player.getInventory();
-        int slot = bag.getSelectedSlot();
-        var blade = bag.removeItemNoUpdate(slot);
+        var blade = bag.removeFromSelected(true /* 整叠 */);
+        boolean paid = false;
         var money = CurrencyService.get(player.level().getServer());
         try {
             var quote = money.quote(money.player(player), money.merchant(keeper), copper(talk.fee));
             money.settle(operation(player, talk, "whet"), quote);
+            paid = true;
         } catch (TradeRejected rejected) {
-            bag.setItem(slot, blade);
             say(player, talk.kind, refusal(rejected, "broke", TradeRejected.Full.PAYEE));
             offer(player, talk, WHET, TRADE, LEAVE);
             return;
+        } finally {
+            if (!paid) {
+                bag.setSelectedItem(blade);
+            }
         }
         drop(player, talk.keeper);
         SmithBench.say(player, reforge ? "take_reforge" : "take_whet", blade.getHoverName());
@@ -820,6 +836,27 @@ final class ShopCounter {
         offer(player, talk, PLEDGE, PAWN, LEAVE);
     }
 
+    /**
+     * 结算只从随身格收东西。要当的这件正从鞘里、背上拿在手里时，先挪进一格空着的随身格，返回那一格；
+     * 本来就在随身格里，或者没有空格，返回 -1。
+     */
+    private static int layDown(ServerPlayer player, ItemStack goods) {
+        if (WornAccessories.selected(player).isEmpty()
+                || !ItemStack.matches(player.getMainHandItem().copyWithCount(1), goods)) {
+            return -1;
+        }
+        var bag = player.getInventory();
+        // 口袋附属会封住一部分旧格，封住的格结算也不认。
+        int free = player.inventoryMenu.slots.stream()
+                .filter(slot -> slot.container == bag && slot.getContainerSlot() < Inventory.INVENTORY_SIZE)
+                .filter(slot -> !slot.hasItem() && slot.mayPickup(player))
+                .mapToInt(Slot::getContainerSlot).min().orElse(-1);
+        if (free >= 0) {
+            bag.setItem(free, bag.removeFromSelected(false /* 只取一件 */));
+        }
+        return free;
+    }
+
     /** 当下：钱从钱匣到玩家，原物记进账里，票交到玩家手上。 */
     private void pledge(ServerPlayer player, Talk talk, Mob keeper) {
         var level = player.level();
@@ -832,13 +869,23 @@ final class ShopCounter {
             return;
         }
         var money = CurrencyService.get(level.getServer());
+        var bag = player.getInventory();
+        var held = player.getMainHandItem().copy();
+        int laid = layDown(player, goods);
+        boolean paid = false;
         try {
             var quote = money.quote(money.merchant(keeper), money.player(player), copper(talk.loan), goods);
             money.settle(operation(player, talk, "pawn"), quote);
+            paid = true;
         } catch (TradeRejected rejected) {
             say(player, talk.kind, refusal(rejected, "poor", TradeRejected.Full.PAYER));
             offer(player, talk, TRADE, LEAVE);
             return;
+        } finally {
+            if (!paid && laid >= 0) {
+                bag.setItem(laid, ItemStack.EMPTY);
+                bag.setSelectedItem(held);
+            }
         }
         // 结算把东西放进了掌柜背囊；背囊每天清空、死了也清，挪进账里才存得住。
         withdraw(keeper, goods);

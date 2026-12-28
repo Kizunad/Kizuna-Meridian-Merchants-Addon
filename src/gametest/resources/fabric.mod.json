@@ -9,6 +9,7 @@
       "dev.kizuna.meridian.merchants.ShopTradeGameTest",
       "dev.kizuna.meridian.merchants.ShopCopperGameTest",
       "dev.kizuna.meridian.merchants.PawnGameTest",
+      "dev.kizuna.meridian.merchants.DrawnBladeGameTest",
       "dev.kizuna.meridian.merchants.SmithGameTest",
       "dev.kizuna.meridian.merchants.SmithBuybackGameTest",
       "dev.kizuna.meridian.merchants.SmithWearGameTest",

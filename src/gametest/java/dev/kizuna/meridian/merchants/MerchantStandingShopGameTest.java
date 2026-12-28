@@ -7,6 +7,7 @@ import dev.kizuna.meridian.currency.TradeRejected;
 import dev.kizuna.meridian.story.server.RumorRules;
 import dev.kizuna.meridian.story.server.WuxiaRules.Band;
 import java.util.List;
+import java.util.Optional;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.locale.Language;
@@ -100,6 +101,19 @@ public final class MerchantStandingShopGameTest {
         }
         for (var line : List.of("covered", "masked_robber", "masked_killer")) {
             test.assertTrue(Language.getInstance().has(MerchantsMod.KEY + "talk." + line), "缺 " + line);
+        }
+        test.succeed();
+    }
+
+    /** 蒙面做的事按缘由说：抢书卷、杀人各说各的；救人、还钱这类没有对得上的话，掌柜不开口。 */
+    @GameTest(maxTicks = 100)
+    public void aMaskedTaleIsToldForWhatItWas(GameTestHelper test) {
+        test.assertTrue(ShopCounter.maskedLine("fallen.wrested").equals(Optional.of("masked_robber")), "夺卷说错了");
+        for (var killed : List.of("peddler.killed", "friend.slain", "town_keeper.slain_keeper", "bequest.slain_disciple")) {
+            test.assertTrue(ShopCounter.maskedLine(killed).equals(Optional.of("masked_killer")), "杀人说错了 " + killed);
+        }
+        for (var other : List.of("fallen.rescued", "fallen.escorted", "fallen.marked")) {
+            test.assertTrue(ShopCounter.maskedLine(other).isEmpty(), "说成了杀人 " + other);
         }
         test.succeed();
     }
